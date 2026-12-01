@@ -8,6 +8,26 @@ import { sfx } from './audio.js';
 
 const PHI = 2.39996323;
 const MAX_DRAWN = 90;
+// Gate curtains: the dithered shimmer used to be ~600 single-pixel fillRects per frame.
+// Each animation step is now rendered once into a small canvas and reused.
+const CURTAINS = new Map();
+function curtainFrame(kind, C, top, bot, cw, ph, flash) {
+  const key = kind + C.a + C.b + '|' + top + '|' + bot + '|' + ph + (flash ? 'f' : '');
+  let c = CURTAINS.get(key);
+  if (c) return c;
+  if (CURTAINS.size > 3000) CURTAINS.clear();
+  c = document.createElement('canvas'); c.width = cw; c.height = Math.max(1, bot - top); const g = c.getContext('2d');
+  for (let yy = top; yy < bot; yy++) for (let xx = 0; xx < cw; xx++) {
+    // good: bright bands crawl UP; bad: diagonal hatching sliding DOWN; mystery: checker
+    const band = kind === 'g' ? (yy + ph) % 6 : kind === 'o' ? ((xx >> 2) + (yy >> 2)) % 2 * 2 : (xx + yy - ph + 600) % 6;
+    if (((xx + yy + ph) & 1) === 0 && band > 1) continue;
+    const edge = xx === 0 || xx === cw - 1;
+    const sparkle = ((yy * 7 + xx * 13 + ph * 3) % 23) === 0;
+    g.fillStyle = flash || sparkle ? '#ffffff' : edge || band <= 1 ? C.a : C.b;
+    g.fillRect(xx, yy - top, 1, 1);
+  }
+  CURTAINS.set(key, c); return c;
+}
 // colour-independent door markers drawn on every gate sign
 const GLYPH_UP = ['...#...', '..###..', '.#####.', '#######', '..###..', '..###..', '..###..'];
 const GLYPH_DOWN = ['..###..', '..###..', '..###..', '#######', '.#####.', '..###..', '...#...'];
@@ -802,16 +822,8 @@ export class Game {
         // curtain: a standing sheet of runes between the two posts (rises ~26px above the ground line)
         const top = yA - 26, bot = yB - 2, cw = 16, x0 = x - 7;
         ctx.globalAlpha = rejected ? 0.3 * alpha : alpha;
-        const ph = Math.floor(this.t * 12);
-        for (let yy = top; yy < bot; yy++) for (let xx = 0; xx < cw; xx++) {
-          // good: bright bands crawl UP; bad: diagonal hatching sliding DOWN; mystery: checker
-          const band = good ? (yy + ph) % 6 : odd ? ((xx >> 2) + (yy >> 2)) % 2 * 2 : (xx + yy - ph + 600) % 6;
-          if (((xx + yy + ph) & 1) === 0 && band > 1) continue;
-          const edge = xx === 0 || xx === cw - 1;
-          const sparkle = ((yy * 7 + xx * 13 + ph * 3) % 23) === 0;
-          ctx.fillStyle = g.flash[i] > 0 || sparkle ? '#ffffff' : edge || band <= 1 ? C.a : C.b;
-          ctx.fillRect(x0 + xx, yy, 1, 1);
-        }
+        const ph = Math.floor(this.t * 12) % 138;   // the pattern repeats every 138 steps (lcm of 2, 6, 23)
+        ctx.drawImage(curtainFrame(good ? 'g' : odd ? 'o' : 'b', C, top, bot, cw, ph, g.flash[i] > 0), x0, top);
         ctx.globalAlpha = alpha;
         ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(x0 - 1, bot, cw + 2, 2);
         ctx.globalAlpha = 1;

@@ -78,11 +78,32 @@ function norm(ch) {
 }
 export function textWidth(s, scale = 1) { return s.length ? (s.length * 6 - 1) * scale : 0; }
 // draw text; align: 'left'|'center'|'right'; outline color optional
+// Whole strings are rendered once (with outline/shadow) and cached: outlined text used to cost 9 draws per letter per frame.
+const TEXTS = new Map(), SEEN = new Set();
 export function drawText(ctx, s, x, y, { color = '#fff', scale = 1, align = 'left', outline = '#000', shadow = false } = {}) {
   s = String(s);
   const w = textWidth(s, scale);
   if (align === 'center') x -= Math.floor(w / 2); else if (align === 'right') x -= w;
   x = Math.round(x); y = Math.round(y);
+  if (!s.length) return w;
+  const key = s + '|' + color + '|' + scale + '|' + outline + '|' + (shadow ? 1 : 0);
+  let c = TEXTS.get(key);
+  if (!c && !SEEN.has(key)) {   // first sighting: draw directly (counters that change every frame never get cached)
+    if (SEEN.size > 2000) SEEN.clear();
+    SEEN.add(key); drawTextRaw(ctx, s, x, y, { color, scale, outline, shadow }); return w;
+  }
+  if (!c) {
+    if (TEXTS.size > 600) TEXTS.delete(TEXTS.keys().next().value);   // oldest first
+    c = document.createElement('canvas'); c.width = w + 2 + scale; c.height = 7 * scale + 2 + scale;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    drawTextRaw(g, s, 1, 1, { color, scale, outline, shadow });
+  } else TEXTS.delete(key);
+  TEXTS.set(key, c);   // keep recently used strings at the end
+  ctx.drawImage(c, x - 1, y - 1);
+  return w;
+}
+function drawTextRaw(ctx, s, x, y, { color, scale, outline, shadow }) {
+  const w = textWidth(s, scale);
   const draw = (col, ox, oy) => {
     const { c, idx } = glyphCanvas(col);
     for (let i = 0; i < s.length; i++) {

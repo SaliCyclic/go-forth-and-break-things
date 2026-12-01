@@ -198,7 +198,8 @@ class App {
     setTheme(t);
   }
   go(screen) {
-    this.screen = screen; this.buttons = []; this.overlay = null; this.story = null; this.confirmErase = this.confirmErase && screen === 'slots' ? this.confirmErase : 0;
+    this.screen = screen; this.buttons = []; this.overlay = null; this.story = null;
+    if (screen !== 'map') this.mapAnim = null;   // leaving mid-animation must not block story cards elsewhere this.confirmErase = this.confirmErase && screen === 'slots' ? this.confirmErase : 0;
     this.applyTheme();
     const b = {
       title: () => this.buildTitle(), slots: () => this.buildSlots(), faction: () => this.buildFaction(),
@@ -977,7 +978,7 @@ class App {
     const rows = [['RUNS', sv.runs || 0], ['WINS', st.wins || 0], ['LOSSES', st.losses || 0], ['FOES SLAIN', st.kills || 0], ['BOSSES', st.bosses || 0],
       ['GATES', st.gates || 0], ['CRATES', st.crates || 0], ['DODGES', st.dodges || 0], ['BEST ARMY', st.bestSquad || 0], ['BEST ENDLESS', sv.bestEndless || 0],
       ['DAILY WINS', st.dailyWins || 0], ['COINS EARNED', st.coins || 0], ['PLAY TIME', mins >= 60 ? `${Math.floor(mins / 60)}H${mins % 60}M` : `${mins}M`]];
-    rows.forEach(([k, v], i) => { const y = 38 + i * 11;
+    rows.forEach(([k, v], i) => { const y = 41 + i * 11;
       drawText(ctx, k, 12, y, { color: INK_SOFT, outline: null }); drawText(ctx, shortNum(v), 126, y, { align: 'right', color: INK, outline: null }); });
     const got = ACHIEVEMENTS.filter(a => sv.ach && sv.ach[a.id]).length;
     drawText(ctx, `ACHIEVEMENTS ${got}/${ACHIEVEMENTS.length}`, 148, 36, { color: PAL.accent, outline: null });
