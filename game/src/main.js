@@ -1,10 +1,10 @@
 // App shell: loading, screens, input, saving, loop (MIT)
-import { W, DW, H, setW, MAX_LEVEL, CAMP, campCost, biomeOf, FACTIONS, HEROES, MASTERY_MAX, masteryCost, dailyInfo, ACHIEVEMENTS } from './data.js';
+import { W, DW, H, setW, MAX_LEVEL, CAMP, campCost, biomeOf, FACTIONS, HEROES, MASTERY_MAX, masteryCost, dailyInfo, ACHIEVEMENTS, SIDE_QUESTS } from './data.js';
 import { Game, groundTexture } from './game.js';
 import { STORY, storyDue, wrapText } from './story.js';
 import { campBackdrop, campProps, campFlame, campPot, campSpit, CAMP_FIRE } from './camp.js';
 import { drawText, textWidth } from './font.js';
-import { initAudio, sfx, setSfx, setMusic, playMusic } from './audio.js';
+import { initAudio, sfx, setSfx, setMusic, playMusic, setMusicChapter } from './audio.js';
 import { UI, INK, INK_SOFT, PAL, setTheme, panel, smallTile, Button, ribbon, drawStar, drawTent, shortNum, hudChip } from './ui.js';
 
 const params = new URLSearchParams(location.search);
@@ -65,7 +65,10 @@ async function loadAssets(onProgress) {
   A.arrows = {}; for (const [k, v] of Object.entries(manifest.arrows)) L(v, i => A.arrows[k] = i);
   A.map = { marks: {} };
   if (manifest.map) {
-    for (const f of ['us', 'them']) L(manifest.map[f].src, i => A.map[f] = i);
+    for (const f of ['us', 'them']) {
+      L(manifest.map[f].src, i => A.map[f] = i);
+      A.map['ruin_' + f] = []; (manifest.map[f].holds || []).forEach((h, r) => L(h.ruin, i => A.map['ruin_' + f][r] = i));
+    }
     for (const [k, v] of Object.entries(manifest.map.marks)) L(v, i => A.map.marks[k] = i);
   }
   manifest.biomes.forEach((b, bi) => {
@@ -202,7 +205,8 @@ class App {
       options: () => this.buildOptions(), records: () => this.buildRecords(), map: () => this.buildMap(),
     }[screen];
     if (b) b();
-    if ((screen === 'camp' || screen === 'map') && this.save && !this.input.bot) {
+    if (this.save && screen === 'map') setMusicChapter(Math.floor((Math.min(this.save.unlocked, MAX_LEVEL) - 1) / 20), this.save.faction === 'them');
+    if ((screen === 'camp' || screen === 'map') && this.save && !this.input.bot && !this.mapAnim) {
       const due = storyDue(this.save); if (due !== undefined) this.showStory(due, true);
     }
   }
@@ -239,26 +243,91 @@ class App {
   mapData() { return this.assets.manifest.map && this.assets.manifest.map[this.save.faction]; }
   buildMap() {
     const md = this.mapData(); if (!md) { this.go('camp'); return; }
-    // opening the map: select and centre your next level
+    // opening the map: select and centre your next level; after a win, walk there first
     const cur = Math.min(this.save.unlocked, MAX_LEVEL);
+    this.mapVel = 0; this.mapAnim = null; this.mapSide = null;
+    const w = this.save.mapWalk;
+    if (w && !this.input.bot && w.to <= MAX_LEVEL) {
+      this.save.mapWalk = null; this.persist();
+      this.mapAnim = { t: 0, from: w.from, to: w.to, clear: w.clear ? Math.floor((w.from - 1) / 20) : -1, walk0: w.clear ? 1.5 : 0.15 };
+      this.mapSel = w.from; this.centerMap(w.from);
+      this.buttons = [new Button(4, H - 28, 76, 22, 'SKIP >', () => this.finishMapAnim())];
+      return;
+    }
     this.mapSel = cur; this.centerMap(cur);
     this.mapButtons();
   }
+  finishMapAnim() {
+    const a = this.mapAnim; if (!a) return;
+    this.mapAnim = null; this.mapSel = a.to; this.centerMap(a.to); this.mapButtons();
+    const due = storyDue(this.save); if (due !== undefined) this.showStory(due, true);
+  }
+  updateMap(dt) {
+    const md = this.mapData(); if (!md) return;
+    const a = this.mapAnim;
+    if (a) {
+      a.t += dt;
+      const walkT = 1.1, p = Math.max(0, Math.min(1, (a.t - a.walk0) / walkT));
+      const [x0, y0] = md.nodes[a.from], [x1, y1] = md.nodes[a.to];
+      a.x = x0 + (x1 - x0) * p; a.y = y0 + (y1 - y0) * p; a.flip = x1 < x0;
+      if (a.clear >= 0 && a.t < a.walk0) {   // stronghold crumbling: shake, flashes, dust
+        if (!a.boom) { a.boom = 1; sfx.bomb(); this.vibrate([60, 40, 90]); }
+        if (Math.random() < dt * 14) sfx.crate();
+      }
+      if (a.t > a.walk0 && !a.stepped) { a.stepped = 1; sfx.pickup(); }
+      this.mapX = Math.max(0, Math.min(md.w - W, a.x - W / 2));
+      if (a.t >= a.walk0 + walkT + 0.25) this.finishMapAnim();
+      return;
+    }
+    // momentum after a flick
+    if (!this.mapDrag && Math.abs(this.mapVel || 0) > 1) {
+      this.mapX = Math.max(0, Math.min(md.w - W, this.mapX - this.mapVel * dt)); this.mapVel *= Math.pow(0.04, dt);
+    }
+  }
+  // side quests: a marker off the road per chapter, opened once you clear that chapter's 10th level
+  sideOpen(q) { return this.save.unlocked > q.opensAfter; }
+  cycleHero() {
+    const ids = FACTIONS[this.save.faction].heroes.filter(id => this.save.heroes[id] && this.save.heroes[id].u);
+    if (ids.length < 2) { sfx.click(); return; }
+    this.save.hero = ids[(ids.indexOf(this.save.hero) + 1) % ids.length]; this.persist(); sfx.pickup();
+  }
   mapButtons() {
+    if (this.mapSide !== undefined && this.mapSide !== null) return this.sideButtons();
     const L = this.mapSel; const locked = L > this.save.unlocked;
     this.buttons = [
       new Button(4, H - 28, 76, 22, '< CAMP', () => this.go('camp')),
       new Button(84, H - 28, 60, 22, 'STORY', () => this.showStory(Math.min(4, Math.floor((L - 1) / 20)), false)),
       new Button(DW - 88, H - 28, 84, 22, locked ? 'LOCKED' : 'PLAY >', () => this.startGame({ level: L }), { style: locked ? 'plain' : 'go', disabled: locked }),
+      this.heroButton(),
+    ];
+  }
+  heroButton() {
+    const h = this.hero();
+    return new Button(4, 4, 112, 22, '', () => { this.cycleHero(); this.mapButtons(); }, { kind: 'tile',
+      extra: (c, bt, py) => { this.drawChar(c, h.sheet, 'idle', bt.x + 12, py + 21, { speed: 6 });
+        drawText(c, h.name.toUpperCase(), bt.x + 30, py + 4, { color: INK, outline: null });
+        drawText(c, 'TAP: SWAP', bt.x + 30, py + 13, { color: INK_SOFT, outline: null }); } });
+  }
+  sideButtons() {
+    const q = SIDE_QUESTS[this.mapSide]; const open = this.sideOpen(q);
+    this.buttons = [
+      new Button(4, H - 28, 76, 22, '< BACK', () => { this.mapSide = null; this.mapButtons(); }),
+      new Button(DW - 88, H - 28, 84, 22, open ? 'GO >' : 'LOCKED', () => this.startGame({ level: q.level, side: q }), { style: open ? 'go' : 'plain', disabled: !open }),
+      this.heroButton(),
     ];
   }
   centerMap(L) { const md = this.mapData(); this.mapX = Math.max(0, Math.min(md.w - W, md.nodes[L][0] - W / 2)); }
   mapSelect(L, center) {
-    this.mapSel = Math.max(1, Math.min(MAX_LEVEL, L)); if (center) this.centerMap(this.mapSel);
+    this.mapSide = null; this.mapSel = Math.max(1, Math.min(MAX_LEVEL, L)); if (center) this.centerMap(this.mapSel);
     sfx.click(); this.mapButtons();
   }
   mapTap(rx, ry) {
     const md = this.mapData(); let best = 0, bd = 14 * 14;
+    const sides = md.sides || [];
+    for (let i = 0; i < sides.length; i++) {
+      const [sx, sy] = sides[i]; if ((sx - this.mapX - rx) ** 2 + (sy - 6 - ry) ** 2 < 12 * 12) { this.mapSide = i; sfx.click(); this.mapButtons(); return; }
+    }
+    this.mapSide = null;
     for (let L = 1; L <= MAX_LEVEL; L++) { const [nx, ny] = md.nodes[L]; const d = (nx - this.mapX - rx) ** 2 + (ny - ry) ** 2; if (d < bd) { bd = d; best = L; } }
     if (best) this.mapSelect(best, false);
   }
@@ -273,6 +342,32 @@ class App {
       ctx.fillStyle = 'rgba(12,8,20,0.55)'; ctx.fillRect(fx, 0, W - fx + 2, H);
       ctx.fillStyle = 'rgba(12,8,20,0.25)'; for (let y = 0; y < H; y += 2) ctx.fillRect(fx - 6, y, 6, 1);
     }
+    // strongholds you have broken: ruined sprite + drifting smoke; the one breaking right now shakes and puffs
+    const a = this.mapAnim; const holds = md.holds || []; const ruins = this.assets.map['ruin_' + f] || [];
+    holds.forEach((h, r) => {
+      const broken = un > (r + 1) * 20; if (!broken || !ruins[r]) return;
+      const anim = a && a.clear === r; const at = anim ? Math.min(1, a.t / a.walk0) : 1;
+      let hx = h.x - mx, hy = h.y;
+      if (anim && at < 1) { hx += Math.round((Math.random() - 0.5) * 4 * (1 - at)); hy += Math.round((Math.random() - 0.5) * 3 * (1 - at)); }
+      if (!anim || at > 0.45) ctx.drawImage(ruins[r], hx, hy);
+      else if (Math.floor(a.t * 12) % 2 === 0) { ctx.fillStyle = 'rgba(255,240,200,0.55)'; ctx.fillRect(hx, hy, h.w, h.h); }
+      // smoke
+      for (let k = 0; k < (anim ? 14 : 4); k++) {
+        const ph = (t * (anim ? 0.9 : 0.35) + k * 0.37) % 1; const sx = hx + h.w * (0.2 + 0.6 * ((k * 0.61) % 1)) + Math.sin(t * 2 + k) * 3 * ph;
+        const sy = hy + h.h * 0.4 - ph * (anim ? 40 : 22); const sz = anim ? 3 + ph * 5 : 2 + ph * 3;
+        ctx.fillStyle = `rgba(${anim ? '120,110,100' : '90,84,80'},${(1 - ph) * (anim ? 0.6 : 0.35)})`; ctx.fillRect(Math.round(sx - sz / 2), Math.round(sy - sz / 2), Math.round(sz), Math.round(sz));
+      }
+    });
+    // side quests
+    const sides = md.sides || [];
+    sides.forEach(([sx, sy], i) => {
+      const q = SIDE_QUESTS[i]; const open = this.sideOpen(q); const done = this.save.sides && this.save.sides[i];
+      const k = (q.type === 'treasure' ? 'quest_' : 'alert_') + (done ? 'gold' : open ? 'red' : 'grey');
+      const x = sx - mx, y = sy - (open && !done ? Math.round(Math.abs(Math.sin(t * 3 + i)) * 2) : 0);
+      if (x < -12 || x > W + 12) return;
+      const im = M[k]; if (im) ctx.drawImage(im, Math.round(x - im.width / 2), Math.round(y - im.height));
+      if (this.mapSide === i) { ctx.strokeStyle = '#fff4dc'; ctx.strokeRect(x - 8.5, y - 15.5, 17, 19); }
+    });
     // level stops along the road
     const icon = (k, x, y) => { const im = M[k]; if (im) ctx.drawImage(im, Math.round(x - im.width / 2), Math.round(y - im.height + 3)); };
     const [hx, hy] = md.nodes[0]; icon('house_white', hx - mx, hy);
@@ -289,10 +384,16 @@ class App {
       }
       if (cur && Math.floor(t * 3) % 2 === 0) { ctx.strokeStyle = '#fff4dc'; ctx.strokeRect(x - 6.5, y - 6.5, 13, 13); }
     }
-    // your champion stands on the selected stop
-    const [sx, sy] = md.nodes[this.mapSel];
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(sx - mx - 6, sy - 1, 12, 3);
-    this.drawChar(ctx, this.hero().sheet, 'idle', sx - mx, sy - 4 - Math.round(Math.abs(Math.sin(t * 4)) * 2), { speed: 6 });
+    // your champion stands on the selected stop (or walks the road after a win)
+    let [sx, sy] = this.mapSide !== null && this.mapSide !== undefined ? [sides[this.mapSide][0] - 13, sides[this.mapSide][1] + 2] : md.nodes[this.mapSel];
+    const walking = a && a.t > a.walk0;
+    if (a) { sx = a.x; sy = a.y; }
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(Math.round(sx - mx - 6), Math.round(sy - 1), 12, 3);
+    this.drawChar(ctx, this.hero().sheet, walking ? 'walk' : 'idle', sx - mx, sy - 4 - (walking ? 0 : Math.round(Math.abs(Math.sin(t * 4)) * 2)), { speed: walking ? 10 : 6, flip: a ? a.flip : false });
+    if (a && a.clear >= 0 && a.t < a.walk0 + 0.6) {
+      const f2 = Math.min(1, a.t / 0.3) * Math.max(0, 1 - (a.t - a.walk0) / 0.6);
+      ctx.globalAlpha = f2; drawText(ctx, 'STRONGHOLD BROKEN!', W / 2, 70, { align: 'center', scale: 2, color: '#ffd34d', outline: '#2a1206' }); ctx.globalAlpha = 1;
+    }
   }
   drawMap(ctx) {
     const md = this.mapData(); if (!md) return;
@@ -301,6 +402,14 @@ class App {
     if (!this.story) ribbon(ctx, `CHAPTER ${reg + 1}: ${names[reg].name.toUpperCase()}`, DW / 2, 4, 1);
     this.coinBadge(ctx, DW - 74, 4, this.save.coins);
     // selected stop info, between the buttons
+    if (this.mapAnim) return;
+    if (this.mapSide !== null && this.mapSide !== undefined) {
+      const q = SIDE_QUESTS[this.mapSide]; const done = this.save.sides && this.save.sides[this.mapSide];
+      smallTile(ctx, 84, H - 28, DW - 176, 22, PAL.fill, PAL.edge);
+      drawText(ctx, q.name, 90, H - 24, { color: PAL.accent, outline: null });
+      drawText(ctx, this.sideOpen(q) ? (done ? q.desc : `FIRST CLEAR: +${q.reward} COINS`) : `CLEAR LEVEL ${q.opensAfter} TO OPEN`, 90, H - 14, { color: INK_SOFT, outline: null });
+      return;
+    }
     const st = this.save.stars[L] || 0; const locked = L > this.save.unlocked;
     const kind = L % 20 === 0 ? 'CHAPTER BOSS' : L % 5 === 0 ? 'BOSS' : '3 WAVES';
     smallTile(ctx, 148, H - 28, DW - 240, 22, PAL.fill, PAL.edge);
@@ -500,12 +609,14 @@ class App {
   }
 
   startGame(opts) {
+    if (this.save && this.save.mapWalk && !this.save.mapWalk.clear) this.save.mapWalk = null;
     if (opts.daily === true) { const d = dailyInfo(); opts = { level: Math.max(3, Math.min(this.save.unlocked, MAX_LEVEL)), daily: d }; }
     initAudio();
     this.applyTheme();
     this.save.runs = (this.save.runs || 0) + 1;
     this.game = new Game(this, opts); this.screen = 'game'; this.overlay = null; this.lastOpts = opts;
     this.buttons = [];
+    setMusicChapter(opts.endless ? 0 : Math.floor(((opts.level || 1) - 1) / 20), this.save.faction === 'them');
     playMusic(opts.endless ? 1 : 0);
   }
 
@@ -530,19 +641,24 @@ class App {
     add('bosses', game.run.bosses); add('dodges', game.run.dodges); add('coins', game.coins); add('time', Math.round(game.t));
     st.bestSquad = Math.max(st.bestSquad || 0, game.peak);
     let dailyBonus = 0;
-    if (game.daily) {
+    if (game.side) {
+      const i = game.side.r; this.save.sides = this.save.sides || {};
+      if (won && !this.save.sides[i]) { dailyBonus = game.side.reward; this.save.coins += dailyBonus; this.save.sides[i] = Date.now(); }
+    } else if (game.daily) {
       if (won) { add('dailyWins', 1); if (this.save.daily.won !== game.daily.key) { dailyBonus = 100 + game.level * 8; this.save.coins += dailyBonus; this.save.daily = { won: game.daily.key }; } }
     } else if (game.endless) this.save.bestEndless = Math.max(this.save.bestEndless, game.endlessWave);
     else if (!won) { const rl = this.save.rally; this.save.rally = rl && rl.level === game.level ? { level: game.level, n: rl.n + 1 } : { level: game.level, n: 1 }; }
     else if (won) {
       this.save.rally = null;
       this.save.stars[game.level] = Math.max(this.save.stars[game.level] || 0, game.stars);
+      const was = this.save.unlocked;
       this.save.unlocked = Math.max(this.save.unlocked, Math.min(MAX_LEVEL, game.level + 1));
+      if (this.save.unlocked > was) this.save.mapWalk = { from: game.level, to: this.save.unlocked, clear: game.level % 20 === 0 };
       if (game.level >= MAX_LEVEL) this.save.beatGame = true;
     }
     this.checkAch();
     this.persist();
-    this.result = { won, daily: !!game.daily, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, stars: game.stars, kills: game.kills, waveReached: game.wave };
+    this.result = { won, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, stars: game.stars, kills: game.kills, waveReached: game.wave };
     if (window.__ippResults) window.__ippResults.push({ ...this.result, count: game.count, t: game.t, cards: game.cardsTaken });
     setTimeout(() => this.showResults(), this.speed > 1 ? 50 : 1300);
   }
@@ -551,6 +667,7 @@ class App {
     this.overlay = 'results'; const r = this.result; const cx = DW / 2;
     const b = [];
     if (r.endless) b.push(new Button(cx - 112, 168, 104, 22, 'AGAIN', () => this.startGame({ endless: true }), { style: 'go' }));
+    else if (r.side) b.push(new Button(cx - 112, 168, 104, 22, r.won ? 'MAP >' : 'RETRY', () => r.won ? this.go('map') : this.startGame(this.lastOpts), { style: 'go' }));
     else if (r.won && !r.daily && r.level % 20 === 0) b.push(new Button(cx - 112, 168, 104, 22, 'MAP >', () => this.go('map'), { style: 'go' }));
     else if (r.won && !r.daily && r.level < MAX_LEVEL) b.push(new Button(cx - 112, 168, 104, 22, 'NEXT', () => this.startGame({ level: r.level + 1 }), { style: 'go' }));
     else b.push(new Button(cx - 112, 168, 104, 22, 'RETRY', () => this.startGame(r.daily ? { daily: true } : this.lastOpts), { style: 'go' }));
@@ -585,7 +702,7 @@ class App {
       try { c.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       const [x, y] = this.toLogical(e);
       this.pressBtn = [...this.buttons].reverse().find(b => b.hit(x, y) && !b.disabled) || null;
-      if (!this.pressBtn && this.screen === 'map' && !this.story) this.mapDrag = { x: x + this.ox, y, moved: 0, id: e.pointerId };
+      if (!this.pressBtn && this.screen === 'map' && !this.story && !this.mapAnim) { this.mapVel = 0; this.mapDrag = { x: x + this.ox, y, moved: 0, id: e.pointerId }; }
       if (!this.pressBtn && this.screen === 'game' && !this.overlay) {
         if (x > DW - 22 && y < 16) { this.pause(); return; }
         this.drag = { y, id: e.pointerId };
@@ -595,6 +712,8 @@ class App {
       if (this.mapDrag && this.mapDrag.id === e.pointerId) {
         const [x] = this.toLogical(e); const rx = x + this.ox; const dx = rx - this.mapDrag.x; this.mapDrag.x = rx; this.mapDrag.moved += Math.abs(dx);
         const md = this.mapData(); if (md) this.mapX = Math.max(0, Math.min(md.w - W, this.mapX - dx));
+        const now = performance.now(), dtm = Math.max(1, now - (this.mapDrag.tm || now - 16)) / 1000; this.mapDrag.tm = now;
+        this.mapVel = this.mapVel * 0.5 + (dx / dtm) * 0.5;
       }
       if (this.drag && this.drag.id === e.pointerId) {
         const [, y] = this.toLogical(e);
@@ -604,7 +723,8 @@ class App {
     const up = e => {
       const [x, y] = this.toLogical(e);
       if (this.pressBtn && this.pressBtn.hit(x, y)) { sfx.click(); const b = this.pressBtn; this.pressBtn = null; b.onClick(); }
-      if (this.mapDrag && this.mapDrag.moved < 5 && this.screen === 'map') this.mapTap(x + this.ox, y);
+      if (this.mapDrag && this.mapDrag.moved < 6 && this.screen === 'map') { this.mapVel = 0; this.mapTap(x + this.ox, y); }
+      else if (this.mapDrag && performance.now() - (this.mapDrag.tm || 0) > 90) this.mapVel = 0;   // held still before letting go: no flick
       this.pressBtn = null; this.drag = null; this.mapDrag = null;
     };
     c.addEventListener('wheel', e => {
@@ -639,7 +759,7 @@ class App {
       try {
         const t0 = performance.now(); this.update(dt); const t1 = performance.now();
         // menus barely move: redraw them at half rate to save battery; gameplay always draws every frame
-        const menuIdle = this.screen !== 'game' && this.screen !== 'loading' && !this.pressBtn && !this.toasts.length;
+        const menuIdle = this.screen !== 'game' && this.screen !== 'loading' && this.screen !== 'map' && !this.pressBtn && !this.toasts.length;
         if (!menuIdle || (this.frameN++ & 1) === 0) this.draw();
         if (this.debug) { const d = this.debug, t2 = performance.now(); d.u += (t1 - t0 - d.u) * 0.1; d.d += (t2 - t1 - d.d) * 0.1; d.fps += (1 / Math.max(dt, 1e-3) - d.fps) * 0.1; }
       } catch (err) { this.error = err.stack || String(err); console.error(err); }
@@ -649,6 +769,7 @@ class App {
   }
   update(dt) {
     this.t += dt;
+    if (this.screen === 'map' && this.save) this.updateMap(dt);
     if (this.screen === 'game' && this.game && this.overlay !== 'pause' && this.overlay !== 'draft') {
       for (let i = 0; i < this.speed; i++) this.game.update(dt, this.input);
     }
@@ -812,12 +933,12 @@ class App {
     let y = r.won && !r.endless ? 80 : 58;
     const line = (t, c = INK) => { drawText(ctx, t, DW / 2, y, { align: 'center', color: c, outline: null }); y += 12; };
     if (r.endless) { line(`WAVES SURVIVED: ${r.wave}`); line(`BEST: ${this.save.bestEndless}`, PAL.accent); }
-    else line(`LEVEL ${r.level}  ${r.won ? 'CLEARED' : `FELL ON WAVE ${Math.min(3, r.waveReached + 1)}/3`}`);
+    else line(`${r.side ? r.side.name : 'LEVEL ' + r.level}  ${r.won ? 'CLEARED' : `FELL ON WAVE ${Math.min(3, r.waveReached + 1)}/3`}`);
     line(`ENEMIES SLAIN: ${r.kills}`, INK_SOFT);
     // coin breakdown; the purse line matches the HUD counter exactly
     if (r.bonus) line(`PICKED UP ${shortNum(r.picked)}  +  ${r.won ? 'CLEAR' : 'WAVE'} BONUS ${shortNum(r.bonus)}`, INK_SOFT);
     else line(`PICKED UP ${shortNum(r.coins)}`, INK_SOFT);
-    if (r.dailyBonus) line(`DAILY REWARD +${r.dailyBonus}`, PAL.good);
+    if (r.dailyBonus) line(`${r.side ? 'QUEST' : 'DAILY'} REWARD +${r.dailyBonus}`, PAL.good);
     { const txt = `COINS: ${this.save.coins}`; const tw = txt.length * 6; ctx.drawImage(this.assets.icons.coin, DW / 2 - tw / 2 - 8, y - 3, 12, 12);
       drawText(ctx, txt, DW / 2 + 7, y, { align: 'center', color: PAL.gold, outline: null }); y += 16; }
     if (!r.won) {

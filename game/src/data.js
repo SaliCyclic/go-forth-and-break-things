@@ -163,7 +163,7 @@ export function buildChunk(rng, L, waveIdx, d, opts = {}) {
   // --- pre-wave segment ---
   ev.push({ d, type: 'gate', gates: gatePair(rng, L, waveIdx === 0), step: e * 1.6 });
   d += 120;
-  const nCrates = 1 + Math.floor(rng() * (L < 3 ? 1.5 : 2.6));
+  const nCrates = 1 + Math.floor(rng() * (L < 3 ? 1.5 : 2.6)) + (opts.mod === 'treasure' ? 3 : 0);
   let lastW = null;
   for (let i = 0; i < nCrates; i++) {
     const item = crateItem(rng, L, lastW); if (item.kind === 'weapon') lastW = item.id;
@@ -189,7 +189,7 @@ export function buildChunk(rng, L, waveIdx, d, opts = {}) {
     d += 110;
   }
   // --- wave ---
-  const count = Math.min(160, Math.round((7 + L * 0.55 + waveIdx * 4) * (opts.mod === 'swarm' ? 1.5 : 1)));
+  const count = Math.min(160, Math.round((7 + L * 0.55 + waveIdx * 4) * (opts.mod === 'swarm' ? 1.5 : opts.mod === 'treasure' ? 0.75 : 1)));
   const perRow = Math.min(6, 3 + Math.floor(L / 15));
   const rows = Math.ceil(count / perRow);
   ev.push({ d, type: 'waveStart', wave: waveIdx });
@@ -230,8 +230,18 @@ export function buildLevel(L, opts = {}) {
   const rng = mulberry32(opts.seed ?? (L * 9973 + 17));
   let d = 40; const events = [];
   for (let w = 0; w < 3; w++) { const c = buildChunk(rng, L, w, d, { mod: opts.mod }); events.push(...c.ev); d = c.d; }
+  if (opts.mod === 'nogates') return events.filter(e => e.type !== 'gate');   // the gauntlet: no gates at all
   return events;
 }
+
+// ---- side quests: one per chapter, off the road beside its 10th stop ----
+// '?' treasure roads (extra crates, fewer foes, double coins) alternate with '!' gauntlets (no gates).
+export const SIDE_QUESTS = [0, 1, 2, 3, 4].map(r => ({
+  r, type: r % 2 === 0 ? 'treasure' : 'gauntlet',
+  name: r % 2 === 0 ? 'TREASURE ROAD' : 'THE GAUNTLET',
+  desc: r % 2 === 0 ? 'EXTRA CRATES, FEWER FOES, x2 COINS' : 'NO GATES. JUST YOU AND THEM.',
+  level: r * 20 + 12, opensAfter: r * 20 + 10, reward: (r % 2 === 0 ? 250 : 500) * (r + 1),
+}));
 
 // ---- daily challenge: same seed for everyone on a given (local) date, one mutator ----
 export const DAILY_MODS = {

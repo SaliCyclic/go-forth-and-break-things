@@ -172,10 +172,24 @@ def build(ROOT, A, manifest, save):
         # home camp left of node 0, strongholds just past each region's last node
         hx, hy = nodes[0]
         for i, k in enumerate(T['home']): place(k, hx - 18 + i * 20, (hy - 14 if i == 0 else hy + 22 + i * 4), force=True)
+        holds = []
         for r in range(5):
             nx, ny = nodes[(r + 1) * 20]; k = T['strongholds'][r]; s = spr(k)
             up = ny > (ROAD_TOP + ROAD_BOT) / 2
             place(k, nx + 4, ny - 12 if up else ny + s.height + 10, force=True)
+            _, x0, y0, _ = items[-1]; holds.append({'x': x0, 'y': y0, 'k': k})
+        # one side-quest spot per chapter, just off the road beside the chapter's 10th stop
+        sides = []
+        for r in range(5):
+            bx, by = nodes[r * 20 + 10]; spot = None
+            for dist in (30, 36, 42, 26, 48):
+                for sgn in ((-1, 1) if by > (ROAD_TOP + ROAD_BOT) / 2 else (1, -1)):
+                    sx, sy = bx + rnd.randint(-6, 6), by + sgn * dist
+                    box = (sx - 9, sy - 9, sx + 9, sy + 9)
+                    if 30 < sy < 174 and not near_road(*box, pad=4) and free(*box): spot = (sx, sy); break
+                if spot: break
+            if not spot: spot = (bx, by - 30 if by > 110 else by + 30)
+            placed.append((spot[0] - 10, spot[1] - 10, spot[0] + 10, spot[1] + 10)); sides.append([spot[0], spot[1], r * 20 + 10])
         # big landmarks then scattered decor, per region
         for r, R in enumerate(T['regions']):
             x0r = START + r * REGION_W
@@ -204,12 +218,35 @@ def build(ROOT, A, manifest, save):
             x = START + r * REGION_W
             for y in range(0, H, 6): od.rectangle([x, y, x, y + 2], fill=(30, 20, 10, 80))
         im.alpha_composite(ov)
+        for (sx, sy, ni) in sides:
+            nx, ny = nodes[ni]; n = max(1, int(math.dist((nx, ny), (sx, sy)) / 3))
+            for i in range(n + 1):
+                x = nx + (sx - nx) * i / n; y = ny + (sy - ny) * i / n
+                if i % 2 == 0: rd.rectangle([x - 1, y - 1, x + 1, y + 1], fill=dirt)
+            rd.ellipse([sx - 7, sy - 4, sx + 7, sy + 5], fill=dark); rd.ellipse([sx - 6, sy - 3, sx + 6, sy + 4], fill=dirt)
         # decor sorted by baseline so lower things overlap higher ones
         for (_, x0, y0, s) in sorted(items, key=lambda t: t[0]): im.alpha_composite(s, (x0, y0))
+        gr, gg, gb = T['grade']
         if T['grade'] != (1.0, 1.0, 1.0):
-            gr, gg, gb = T['grade']; r_, g_, b_, a_ = im.split()
+            r_, g_, b_, a_ = im.split()
             im = Image.merge('RGBA', (r_.point(lambda v: int(v * gr + 4)), g_.point(lambda v: int(v * gg)), b_.point(lambda v: int(v * gb + 12)), a_))
-        manifest['map'][fac] = {'src': save(im, f'map/map_{fac}.png'), 'w': MAP_W, 'h': H, 'nodes': nodes,
+        hold_out = []
+        for r, h in enumerate(holds):
+            sp = spr(h['k'])
+            if T['grade'] != (1.0, 1.0, 1.0):
+                r_, g_, b_, a_ = sp.split(); sp = Image.merge('RGBA', (r_.point(lambda v: int(v * gr + 4)), g_.point(lambda v: int(v * gg)), b_.point(lambda v: int(v * gb + 12)), a_))
+            ruin = sp.copy(); px = ruin.load(); rr = random.Random(r * 31 + len(fac))
+            for yy in range(ruin.height):
+                for xx in range(ruin.width):
+                    c = px[xx, yy]
+                    if not c[3]: continue
+                    l = (c[0] + c[1] + c[2]) // 3
+                    top = yy < ruin.height * 0.45
+                    if top and rr.random() < 0.55 - yy / ruin.height: px[xx, yy] = (0, 0, 0, 0); continue   # crumbled towers
+                    px[xx, yy] = (int(l * 0.5 + 18), int(l * 0.42 + 12), int(l * 0.4 + 10), c[3])           # scorched
+            hold_out.append({'x': h['x'], 'y': h['y'], 'w': sp.width, 'h': sp.height,
+                             'ruin': save(ruin, f'map/ruin_{fac}_{r}.png')})
+        manifest['map'][fac] = {'src': save(im, f'map/map_{fac}.png'), 'w': MAP_W, 'h': H, 'nodes': nodes, 'holds': hold_out, 'sides': sides,
                                 'regions': [[START + r * REGION_W, START + (r + 1) * REGION_W] for r in range(5)]}
 
     # map marks (X1 = small icons): 4 colour rows (white, gold, red, grey) x 2 icon rows; split by empty columns

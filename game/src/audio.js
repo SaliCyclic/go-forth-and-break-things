@@ -64,19 +64,22 @@ export const sfx = {
 };
 
 // --- tiny sequencer: bass + arpeggio in a minor key, tempo changes with intensity ---
-let musTimer = null, step = 0, nextT = 0, song = 0;
+let musTimer = null, step = 0, nextT = 0, song = 0, keyShift = 0, tempoMul = 1;
+// each story chapter gets its own key and tempo; the Horde plays everything a little lower
+const CHAPTER_KEYS = [[0, 1], [-2, 1.05], [3, 0.94], [-4, 1.1], [5, 1.16]];
+export function setMusicChapter(ch, them) { const k = CHAPTER_KEYS[Math.max(0, Math.min(4, ch | 0))]; keyShift = k[0] - (them ? 3 : 0); tempoMul = k[1]; }
 const SONGS = [
   { bpm: 132, bass: [45, 45, 48, 43], arp: [[57, 60, 64], [57, 60, 64], [60, 64, 67], [55, 59, 62]] },
   { bpm: 150, bass: [40, 40, 43, 38], arp: [[52, 55, 59], [52, 55, 59], [55, 59, 62], [50, 54, 57]] },
   { bpm: 96, bass: [45, 41, 43, 40], arp: [[64, 69, 72], [65, 69, 72], [67, 71, 74], [64, 68, 71]] },
 ];
-const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+const mtof = m => 440 * Math.pow(2, (m + keyShift - 69) / 12);
 export function playMusic(i) {
   if (!ac) return; song = i; if (musTimer) return;
   nextT = ac.currentTime + 0.05; step = 0;
   musTimer = setInterval(() => {
     if (!ac) return;
-    const s = SONGS[song]; const st = 60 / s.bpm / 4;
+    const s = SONGS[song]; const st = 60 / (s.bpm * tempoMul) / 4;
     while (nextT < ac.currentTime + 0.2) {
       const bar = Math.floor(step / 16) % 4, b = step % 16;
       if (b % 4 === 0) tone('triangle', mtof(s.bass[bar]), mtof(s.bass[bar]), st * 3.5, 0.5, nextT - ac.currentTime, musBus);

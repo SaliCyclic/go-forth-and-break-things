@@ -38,9 +38,9 @@ export function groundTexture(key, bi) {
 }
 
 export class Game {
-  constructor(app, { level = 1, endless = false, daily = null }) {
+  constructor(app, { level = 1, endless = false, daily = null, side = null }) {
     this.app = app; this.A = app.assets;
-    this.level = level; this.endless = endless; this.daily = daily;
+    this.level = level; this.endless = endless; this.daily = daily; this.side = side;
     this.calm = !!(app.settings && app.settings.calm);
     this.run = { gates: 0, crates: 0, bosses: 0, dodges: 0, slams: 0 };   // per-run stats, merged into the save at the end
     this.hitstop = 0; this.slam = null; this.hint = null; this.shotPool = [];
@@ -72,10 +72,11 @@ export class Game {
       this.events = []; this.genD = 40; this.biomeSchedule = [];
       this.extendEndless(); this.extendEndless();
     } else {
-      this.events = buildLevel(level, daily ? { seed: daily.seed, mod: daily.mod } : undefined);
+      this.events = buildLevel(level, daily ? { seed: daily.seed, mod: daily.mod } : side ? { seed: level * 7919 + side.r, mod: side.type === 'treasure' ? 'treasure' : 'nogates' } : undefined);
     }
     // Rally: each consecutive loss on this level makes the next attempt a little stronger (reset on a win)
-    const rl = app.save.rally; this.rallyN = !endless && !daily && rl && rl.level === level ? Math.min(8, rl.n) : 0;
+    if (side && side.type === 'treasure') this.coinMul *= 2;
+    const rl = app.save.rally; this.rallyN = !endless && !daily && !side && rl && rl.level === level ? Math.min(8, rl.n) : 0;
     if (this.rallyN) { this.dmgMul *= 1 + 0.07 * this.rallyN; this.count += 2 * this.rallyN; this.peak = this.count; }
     if (daily) {
       const m = daily.mod;
@@ -86,8 +87,8 @@ export class Game {
     this.evi = 0;
     this.decorRng = mulberry32(level * 31 + 7);
     for (let x = 0; x < W + 40; x += 26) this.addDecor(x);
-    this.showBanner(daily ? 'DAILY CHALLENGE' : endless ? 'ENDLESS!' : `LEVEL ${level}`,
-      daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
+    this.showBanner(side ? side.name : daily ? 'DAILY CHALLENGE' : endless ? 'ENDLESS!' : `LEVEL ${level}`,
+      side ? side.desc : daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
   }
 
   get diffL() { return this.endless ? 1 + this.endlessWave * 2.6 : this.level; }
