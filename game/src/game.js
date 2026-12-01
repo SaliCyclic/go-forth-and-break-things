@@ -10,7 +10,7 @@ const PHI = 2.39996323;
 const MAX_DRAWN = 90;
 // colour-independent door markers drawn on every gate sign
 const GLYPH_UP = ['...#...', '..###..', '.#####.', '#######', '..###..', '..###..', '..###..'];
-const GLYPH_X = ['##...##', '###.###', '.#####.', '..###..', '.#####.', '###.###', '##...##'];
+const GLYPH_DOWN = ['..###..', '..###..', '..###..', '#######', '.#####.', '..###..', '...#...'];
 const GLYPH_ODD = ['.#####.', '##...##', '....##.', '...##..', '...##..', '.......', '...##..'];
 
 // generated, pixel-dithered ground strip for backdrops that have no walkable ground of their own
@@ -241,7 +241,7 @@ export class Game {
       if (gs.op === '+') gs.val++;
       else if (gs.op === '-') { gs.val--; if (gs.val <= 0) { gs.op = '+'; gs.val = 1; } }
       else if (gs.op === 'x') { if (gs.val >= 4) { gs.acc = 0; break; } gs.val++; }
-      else if (gs.op === '/') { gs.op = '+'; gs.val = 1; }
+      else if (gs.op === '/') { gs.op = 'x'; gs.val = 2; }   // a broken divider flips into a multiplier
       else if (gs.op === 'sh') gs.val += 2;
       else if (gs.op === 'pct') { gs.val -= 5; if (gs.val <= 0) { gs.op = '+'; gs.val = 1; } }
       g.flash[i] = 0.12; g.bump[i] = 0.2; sfx.gateTick();
@@ -832,9 +832,9 @@ export class Game {
         ctx.fillRect(bx + 1, cy + bh - 2, 1, 1); ctx.fillRect(bx + bw - 2, cy + bh - 2, 1, 1);
         drawText(ctx, label, x + 7 + (icon ? 8 : 0), cy + 3, { align: 'center', scale: 2, color: C.text, outline: '#140c08' });
         if (icon) ctx.drawImage(icon, bx + 12, cy + 2, 16, 16);
-        // shape badge (colour-independent): up-arrow = good, X = bad, dot = mystery
+        // shape badge (colour-independent): up-arrow = good, down-arrow = bad, ? = mystery
         const gx = bx + 3, gy = cy + 6;
-        const glyph = odd ? GLYPH_ODD : good ? GLYPH_UP : GLYPH_X;
+        const glyph = odd ? GLYPH_ODD : good ? GLYPH_UP : GLYPH_DOWN;
         for (let r = 0; r < 7; r++) for (let k = 0; k < 7; k++) if (glyph[r][k] === '#') { ctx.fillStyle = '#140c08'; ctx.fillRect(gx + k + 1, gy + r + 1, 1, 1); }
         ctx.fillStyle = C.text;
         for (let r = 0; r < 7; r++) for (let k = 0; k < 7; k++) if (glyph[r][k] === '#') ctx.fillRect(gx + k, gy + r, 1, 1);
