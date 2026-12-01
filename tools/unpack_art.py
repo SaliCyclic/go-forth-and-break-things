@@ -79,3 +79,7 @@ print('done -> now run: python3 tools/build_assets.py', ART, 'game')
 # Pixel Map Creator (PONETI) -> art/rawmap/PixelMapCreator  (story-mode world map)
 f = find(r'PixelMapCreator\.zip$')
 if f: unzip(f, os.path.join(ART, 'rawmap', 'PixelMapCreator'))
+
+# Ghost Pixel Animation - Dark (ToffeeCraft) -> art/rawghost/DarkGhostPaid  (Void Tyrant boss)
+f = find(r'DarkGhostPaid\.zip$')
+if f: unzip(f, os.path.join(ART, 'rawghost'))

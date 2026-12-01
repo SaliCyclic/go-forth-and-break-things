@@ -81,7 +81,7 @@ export const BOSS_ROSTERS = {
            { sheet: 'werebear', name: 'URSA' }, { sheet: 'elite_orc', name: 'RED REAVER', tint: 'red' }, { sheet: 'slime', name: 'THE OOZE' }],
     boss: [{ sheet: 'evil_wizard', name: 'MALGRATH', scale: 1.1 }, { sheet: 'evil_wizard3', name: 'THE HOLLOW', scale: 1.1 },
            { sheet: 'evil_wizard2', name: 'ARCHLICH', scale: 0.6 }, { sheet: 'werewolf', name: 'FENRIC', scale: 2.4, tint: 'dark' },
-           { sheet: 'evil_wizard', name: 'VOID TYRANT', scale: 1.2, tint: 'ghost' }],
+           { sheet: 'dark_ghost', name: 'VOID TYRANT', scale: 1.05 }],
   },
   humans: {
     mini: [{ sheet: 'knight_templar', name: 'TEMPLAR' }, { sheet: 'knight', name: 'SIR GARETH' }, { sheet: 'armored_axeman', name: 'HEADSMAN' },

@@ -237,11 +237,13 @@ BIG = {
   'huntress':     ('Huntress/Huntress/Sprites', {'idle': 'Idle', 'walk': 'Run', 'atk1': 'Attack1', 'hurt': 'Take hit', 'death': 'Death'}),
   'huntress2':    ('Huntress 2/Huntress 2/Sprites/Character', {'idle': 'Idle', 'walk': 'Run', 'atk1': 'Attack', 'hurt': 'Get Hit', 'death': 'Death'}),
   'warrior':      ('Fantasy Warrior/Fantasy Warrior/Sprites', {'idle': 'Idle', 'walk': 'Run', 'atk1': 'Attack1', 'hurt': 'Take hit', 'death': 'Death'}),
+  # ToffeeCraft, Ghost Pixel Animation - Dark (paid pack, unpacked to ROOT/rawghost)
+  'dark_ghost':   (ROOT + '/rawghost/DarkGhostPaid', {'idle': 'Idle', 'walk': 'Fly', 'atk1': 'Attack', 'hurt': 'Hurt', 'death': 'Die'}),
 }
 for key, (d, files) in BIG.items():
     ims = {}
     for an, f in files.items():
-        im = Image.open(BX + d + '/' + f + '.png').convert('RGBA')
+        im = Image.open((d if d.startswith('/') else BX + d) + '/' + f + '.png').convert('RGBA')
         fw = im.height if im.width % im.height == 0 else 160
         ims[an] = (im, fw, im.width // fw)
     fw = ims['idle'][1]; fh = ims['idle'][0].height
