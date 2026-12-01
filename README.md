@@ -13,6 +13,7 @@ Available on Itch.io here: https://salicyclic.itch.io/go-forth-and-break-things
 - **100 levels:**
   - 3 waves each, then a mini-boss, plus a full boss every 5th level.
   - Progress is automatically saved after every level.
+- **Story mode:** a scrolling world map with five chapters per faction, story cards as each region opens, and an enemy stronghold at the end of every chapter.
 - **Endless mode:** survive as many waves as you can.
 - **Daily challenge:** one seeded level per day with a twist (Gold Rush, Swarm, Glass Cannon, Gate Storm) and a once-a-day reward.
 - **Records:** lifetime stats and 14 achievements with coin rewards.

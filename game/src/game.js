@@ -277,13 +277,19 @@ export class Game {
     if (this.count <= 0) return;
     const w = this.weaponStats();
     const k = Math.min(this.count, 14);
-    const perArrow = w.dmg * this.count / k;
-    const interval = 1 / (w.rate * k);
+    // Late in a run the fire rate can climb past 100 volleys/s, which meant thousands of arrows on screen.
+    // Cap the volley rate and fold the surplus into heavier arrows: same damage per second, far fewer objects.
+    const vps = w.rate * k, cap = this.calm ? 18 : 24;
+    const heavy = vps > cap ? vps / cap : 1;
+    const perArrow = w.dmg * this.count / k * heavy;
+    const interval = 1 / Math.min(vps, cap);
     this.dps = w.rate * w.dmg * this.count * (w.spread || 1);
     this.fireAcc += dt;
     let fired = false;
+    if (this.fireAcc > interval * 4) this.fireAcc = interval * 4;   // no burst catch-up after a hitch
     while (this.fireAcc >= interval) {
       this.fireAcc -= interval;
+      if (this.shots.length > 420) continue;                         // hard ceiling on live projectiles
       const p = this.slots.length ? this.slots[Math.floor(Math.random() * this.slots.length)] : { x: SQUAD_X, y: this.sy };
       const n = w.spread || 1;
       for (let i = 0; i < n; i++) {

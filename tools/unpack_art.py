@@ -75,3 +75,7 @@ if f:
     for z in glob.glob(os.path.join(ART, 'raw4', 'more2', 'More 2', '*.zip')):
         unzip(z, os.path.join(ART, 'raw4', 'more2', 'x', os.path.basename(z)[:-4]))
 print('done -> now run: python3 tools/build_assets.py', ART, 'game')
+
+# Pixel Map Creator (PONETI) -> art/rawmap/PixelMapCreator  (story-mode world map)
+f = find(r'PixelMapCreator\.zip$')
+if f: unzip(f, os.path.join(ART, 'rawmap', 'PixelMapCreator'))

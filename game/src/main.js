@@ -1,6 +1,7 @@
 // App shell: loading, screens, input, saving, loop (MIT)
 import { W, DW, H, setW, MAX_LEVEL, CAMP, campCost, biomeOf, FACTIONS, HEROES, MASTERY_MAX, masteryCost, dailyInfo, ACHIEVEMENTS } from './data.js';
 import { Game, groundTexture } from './game.js';
+import { STORY, storyDue, wrapText } from './story.js';
 import { campBackdrop, campProps, campFlame, campPot, campSpit, CAMP_FIRE } from './camp.js';
 import { drawText, textWidth } from './font.js';
 import { initAudio, sfx, setSfx, setMusic, playMusic } from './audio.js';
@@ -19,6 +20,7 @@ const CREDITS = [
   { what: 'CRATES, BARRELS & ROCKS: TOP DOWN BASIC', who: 'CAINOS', url: 'https://cainos.itch.io/pixel-art-top-down-basic' },
   { what: 'LIGHT THEME: PAPER UI SYSTEM', who: 'HUMBLE PIXEL', url: 'https://humblepixel.itch.io/pocket-inventory-series-5-player-status' },
   { what: 'DARK THEME: DARK AGES UI', who: 'HYPNOBIUS', url: 'https://hypnobius.itch.io/dark-ages-ui' },
+  { what: 'STORY MAP: PIXEL MAP CREATOR', who: 'PONETI', url: 'https://poneti.itch.io/pixel-map-creator' },
   { what: 'SPIKE & FIRE TRAPS: ANIMATED TRAPS', who: 'STEALTHIX', lic: 'CC0', url: 'https://stealthix.itch.io/animated-traps' },
   { what: 'CODE, FONT, SOUND, MUSIC & CAMP SCENES', who: 'GO FORTH AND BREAK THINGS', lic: 'MIT', url: 'https://github.com/SaliCyclic/go-forth-and-break-things' },
 ];
@@ -61,6 +63,11 @@ async function loadAssets(onProgress) {
   A.villagers = {}; for (const [k, v] of Object.entries(manifest.villagers)) L(v.src, i => A.villagers[k] = i);
   L(manifest.arrow, i => A.arrow = i);
   A.arrows = {}; for (const [k, v] of Object.entries(manifest.arrows)) L(v, i => A.arrows[k] = i);
+  A.map = { marks: {} };
+  if (manifest.map) {
+    for (const f of ['us', 'them']) L(manifest.map[f].src, i => A.map[f] = i);
+    for (const [k, v] of Object.entries(manifest.map.marks)) L(v, i => A.map.marks[k] = i);
+  }
   manifest.biomes.forEach((b, bi) => {
     A.biomes[bi] = { name: b.name, layers: b.layers.map(l => ({ speed: l.speed, img: null })) };
     b.layers.forEach((l, li) => L(l.src, i => A.biomes[bi].layers[li].img = i));
@@ -187,14 +194,17 @@ class App {
     setTheme(t);
   }
   go(screen) {
-    this.screen = screen; this.buttons = []; this.overlay = null; this.confirmErase = this.confirmErase && screen === 'slots' ? this.confirmErase : 0;
+    this.screen = screen; this.buttons = []; this.overlay = null; this.story = null; this.confirmErase = this.confirmErase && screen === 'slots' ? this.confirmErase : 0;
     this.applyTheme();
     const b = {
       title: () => this.buildTitle(), slots: () => this.buildSlots(), faction: () => this.buildFaction(),
       heroes: () => this.buildHeroes(), camp: () => this.buildCamp(), levels: () => this.buildLevels(), credits: () => this.buildCredits(),
-      options: () => this.buildOptions(), records: () => this.buildRecords(),
+      options: () => this.buildOptions(), records: () => this.buildRecords(), map: () => this.buildMap(),
     }[screen];
     if (b) b();
+    if ((screen === 'camp' || screen === 'map') && this.save && !this.input.bot) {
+      const due = storyDue(this.save); if (due !== undefined) this.showStory(due, true);
+    }
   }
   persist() { if (this.slot) writeJSON(SLOT_KEY(this.slot), this.save); }
   persistSettings() { writeJSON(SETTINGS_KEY, this.settings); }
@@ -225,6 +235,99 @@ class App {
     ];
   }
   vibrate(p) { if (this.settings.vibe && !this.input.bot && navigator.vibrate) try { navigator.vibrate(p); } catch (e) { /* unsupported */ } }
+  // ----- story-mode world map -----
+  mapData() { return this.assets.manifest.map && this.assets.manifest.map[this.save.faction]; }
+  buildMap() {
+    const md = this.mapData(); if (!md) { this.go('camp'); return; }
+    // opening the map: select and centre your next level
+    const cur = Math.min(this.save.unlocked, MAX_LEVEL);
+    this.mapSel = cur; this.centerMap(cur);
+    this.mapButtons();
+  }
+  mapButtons() {
+    const L = this.mapSel; const locked = L > this.save.unlocked;
+    this.buttons = [
+      new Button(4, H - 28, 76, 22, '< CAMP', () => this.go('camp')),
+      new Button(84, H - 28, 60, 22, 'STORY', () => this.showStory(Math.min(4, Math.floor((L - 1) / 20)), false)),
+      new Button(DW - 88, H - 28, 84, 22, locked ? 'LOCKED' : 'PLAY >', () => this.startGame({ level: L }), { style: locked ? 'plain' : 'go', disabled: locked }),
+    ];
+  }
+  centerMap(L) { const md = this.mapData(); this.mapX = Math.max(0, Math.min(md.w - W, md.nodes[L][0] - W / 2)); }
+  mapSelect(L, center) {
+    this.mapSel = Math.max(1, Math.min(MAX_LEVEL, L)); if (center) this.centerMap(this.mapSel);
+    sfx.click(); this.mapButtons();
+  }
+  mapTap(rx, ry) {
+    const md = this.mapData(); let best = 0, bd = 14 * 14;
+    for (let L = 1; L <= MAX_LEVEL; L++) { const [nx, ny] = md.nodes[L]; const d = (nx - this.mapX - rx) ** 2 + (ny - ry) ** 2; if (d < bd) { bd = d; best = L; } }
+    if (best) this.mapSelect(best, false);
+  }
+  drawMapWorld(ctx) {
+    const md = this.mapData(); const f = this.save.faction; const img = this.assets.map[f];
+    const mx = Math.round(this.mapX); ctx.drawImage(img, -mx, 0);
+    const un = this.save.unlocked, M = this.assets.map.marks, t = this.t;
+    // fog over regions not yet reached
+    const reg = Math.min(4, Math.floor((Math.min(un, MAX_LEVEL) - 1) / 20));
+    if (reg < 4) {
+      const fx = md.regions[reg + 1][0] - mx;
+      ctx.fillStyle = 'rgba(12,8,20,0.55)'; ctx.fillRect(fx, 0, W - fx + 2, H);
+      ctx.fillStyle = 'rgba(12,8,20,0.25)'; for (let y = 0; y < H; y += 2) ctx.fillRect(fx - 6, y, 6, 1);
+    }
+    // level stops along the road
+    const icon = (k, x, y) => { const im = M[k]; if (im) ctx.drawImage(im, Math.round(x - im.width / 2), Math.round(y - im.height + 3)); };
+    const [hx, hy] = md.nodes[0]; icon('house_white', hx - mx, hy);
+    for (let L = 1; L <= MAX_LEVEL; L++) {
+      const x = md.nodes[L][0] - mx, y = md.nodes[L][1]; if (x < -12 || x > W + 12) continue;
+      const done = L < un, cur = L === un, col = done ? 'gold' : cur ? 'white' : 'grey';
+      if (L % 20 === 0) icon('crown_' + (done ? 'gold' : cur ? 'red' : 'grey'), x, y - 2);
+      else if (L % 5 === 0) icon('skull_' + (done ? 'gold' : cur ? 'red' : 'grey'), x, y - 1);
+      else {
+        const r = cur ? 3 : 2;
+        ctx.fillStyle = '#2a1c12'; ctx.fillRect(x - r - 1, y - r - 1, r * 2 + 3, r * 2 + 3);
+        ctx.fillStyle = { gold: '#e8b030', white: '#fff4dc', grey: '#7a7468' }[col]; ctx.fillRect(x - r, y - r, r * 2 + 1, r * 2 + 1);
+        if (done && (this.save.stars[L] || 0) >= 3) { ctx.fillStyle = '#fff4dc'; ctx.fillRect(x, y - 1, 1, 3); ctx.fillRect(x - 1, y, 3, 1); }
+      }
+      if (cur && Math.floor(t * 3) % 2 === 0) { ctx.strokeStyle = '#fff4dc'; ctx.strokeRect(x - 6.5, y - 6.5, 13, 13); }
+    }
+    // your champion stands on the selected stop
+    const [sx, sy] = md.nodes[this.mapSel];
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(sx - mx - 6, sy - 1, 12, 3);
+    this.drawChar(ctx, this.hero().sheet, 'idle', sx - mx, sy - 4 - Math.round(Math.abs(Math.sin(t * 4)) * 2), { speed: 6 });
+  }
+  drawMap(ctx) {
+    const md = this.mapData(); if (!md) return;
+    const L = this.mapSel; const reg = Math.min(4, Math.floor((L - 1) / 20));
+    const names = this.assets.biomeSet(this.save.faction);
+    if (!this.story) ribbon(ctx, `CHAPTER ${reg + 1}: ${names[reg].name.toUpperCase()}`, DW / 2, 4, 1);
+    this.coinBadge(ctx, DW - 74, 4, this.save.coins);
+    // selected stop info, between the buttons
+    const st = this.save.stars[L] || 0; const locked = L > this.save.unlocked;
+    const kind = L % 20 === 0 ? 'CHAPTER BOSS' : L % 5 === 0 ? 'BOSS' : '3 WAVES';
+    smallTile(ctx, 148, H - 28, DW - 240, 22, PAL.fill, PAL.edge);
+    drawText(ctx, `LEVEL ${L}`, 154, H - 24, { color: INK, outline: null });
+    drawText(ctx, locked ? 'LOCKED' : kind, 154, H - 14, { color: L % 5 === 0 ? PAL.accent : INK_SOFT, outline: null });
+    if (!locked) for (let s = 0; s < 3; s++) drawStar(ctx, DW - 124 + s * 12, H - 22, s < st, 1);
+  }
+
+  // ----- story cards -----
+  showStory(i, markSeen) {
+    this.story = { i, lines: wrapText(STORY[this.save.faction][i].text, 44), mark: markSeen };
+    this.storyPrev = this.buttons;
+    this.buttons = [new Button(DW / 2 - 60, 166, 120, 22, 'CONTINUE', () => this.closeStory(), { style: 'go' })];
+  }
+  closeStory() {
+    const s = this.story; this.story = null;
+    if (s && s.mark) { const sv = this.save; sv.story = sv.story || { seen: [] }; if (!sv.story.seen.includes(s.i)) sv.story.seen.push(s.i); this.persist(); }
+    this.go(this.screen);
+  }
+  drawStory(ctx) {
+    const s = this.story; const card = STORY[this.save.faction][s.i];
+    ctx.fillStyle = 'rgba(10,6,4,0.6)'; ctx.fillRect(-this.ox, 0, W, H);
+    panel(ctx, 40, 26, DW - 80, 168, { ornate: false });
+    ribbon(ctx, card.title, DW / 2, 18, 1);
+    s.lines.forEach((ln, k) => drawText(ctx, ln, DW / 2, 54 + k * 12, { align: 'center', color: INK, outline: null }));
+  }
+
   // ----- credits -----
   buildCredits() {
     const per = 6, pages = Math.ceil(CREDITS.length / per), pg = this.creditPage || 0;
@@ -386,7 +489,7 @@ class App {
     });
     const next = Math.min(this.save.unlocked, MAX_LEVEL);
     b.push(new Button(4, 4, 150, 22, `MARCH! LV ${next}`, () => this.startGame({ level: next }), { style: 'go' }));
-    b.push(new Button(4, 28, 74, 22, 'LEVELS', () => { this.page = biomeOf(next); this.go('levels'); }));
+    b.push(new Button(4, 28, 74, 22, 'MAP', () => this.go('map')));
     b.push(new Button(80, 28, 74, 22, 'ENDLESS', () => this.startGame({ endless: true })));
     b.push(new Button(4, 52, 150, 22, 'CHAMPIONS', () => this.go('heroes'), { icon: this.assets.icons.u_men }));
     const dly = dailyInfo(); const doneToday = this.save.daily && this.save.daily.won === dly.key;
@@ -448,6 +551,7 @@ class App {
     this.overlay = 'results'; const r = this.result; const cx = DW / 2;
     const b = [];
     if (r.endless) b.push(new Button(cx - 112, 168, 104, 22, 'AGAIN', () => this.startGame({ endless: true }), { style: 'go' }));
+    else if (r.won && !r.daily && r.level % 20 === 0) b.push(new Button(cx - 112, 168, 104, 22, 'MAP >', () => this.go('map'), { style: 'go' }));
     else if (r.won && !r.daily && r.level < MAX_LEVEL) b.push(new Button(cx - 112, 168, 104, 22, 'NEXT', () => this.startGame({ level: r.level + 1 }), { style: 'go' }));
     else b.push(new Button(cx - 112, 168, 104, 22, 'RETRY', () => this.startGame(r.daily ? { daily: true } : this.lastOpts), { style: 'go' }));
     b.push(new Button(cx + 8, 168, 104, 22, 'CAMP', () => this.go('camp'), { icon: this.assets.icons.u_dmg }));
@@ -481,12 +585,17 @@ class App {
       try { c.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       const [x, y] = this.toLogical(e);
       this.pressBtn = [...this.buttons].reverse().find(b => b.hit(x, y) && !b.disabled) || null;
+      if (!this.pressBtn && this.screen === 'map' && !this.story) this.mapDrag = { x: x + this.ox, y, moved: 0, id: e.pointerId };
       if (!this.pressBtn && this.screen === 'game' && !this.overlay) {
         if (x > DW - 22 && y < 16) { this.pause(); return; }
         this.drag = { y, id: e.pointerId };
       }
     });
     c.addEventListener('pointermove', e => {
+      if (this.mapDrag && this.mapDrag.id === e.pointerId) {
+        const [x] = this.toLogical(e); const rx = x + this.ox; const dx = rx - this.mapDrag.x; this.mapDrag.x = rx; this.mapDrag.moved += Math.abs(dx);
+        const md = this.mapData(); if (md) this.mapX = Math.max(0, Math.min(md.w - W, this.mapX - dx));
+      }
       if (this.drag && this.drag.id === e.pointerId) {
         const [, y] = this.toLogical(e);
         this.input.dragDy += (y - this.drag.y) * 1.25; this.drag.y = y;
@@ -495,14 +604,21 @@ class App {
     const up = e => {
       const [x, y] = this.toLogical(e);
       if (this.pressBtn && this.pressBtn.hit(x, y)) { sfx.click(); const b = this.pressBtn; this.pressBtn = null; b.onClick(); }
-      this.pressBtn = null; this.drag = null;
+      if (this.mapDrag && this.mapDrag.moved < 5 && this.screen === 'map') this.mapTap(x + this.ox, y);
+      this.pressBtn = null; this.drag = null; this.mapDrag = null;
     };
+    c.addEventListener('wheel', e => {
+      if (this.screen !== 'map' || this.story) return; e.preventDefault();
+      const md = this.mapData(); if (md) this.mapX = Math.max(0, Math.min(md.w - W, this.mapX + (e.deltaY + e.deltaX) * 0.5));
+    }, { passive: false });
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', () => { this.pressBtn = null; this.drag = null; });
     const key = (e, v) => {
       const k = e.key;
       if (k === 'ArrowUp' || k === 'w' || k === 'W') this.input.up = v;
       else if (k === 'ArrowDown' || k === 's' || k === 'S') this.input.down = v;
       else if (v && k === 'Escape') this.back();
+      else if (v && this.screen === 'map' && !this.story && (k === 'ArrowRight' || k === 'ArrowLeft' || k === 'd' || k === 'a')) this.mapSelect(this.mapSel + (k === 'ArrowRight' || k === 'd' ? 1 : -1), true);
+      else if (v && this.screen === 'map' && !this.story && k === 'Enter' && this.mapSel <= this.save.unlocked) this.startGame({ level: this.mapSel });
       else if (v && (k === 'p' || k === 'P')) { if (this.overlay === 'pause') { this.overlay = null; this.buttons = []; } else this.pause(); }
       else if (v && this.overlay === 'draft' && ['1', '2', '3'].includes(k)) { const b = this.buttons[+k - 1]; if (b) b.onClick(); }
       else return;
@@ -548,7 +664,7 @@ class App {
       ctx.fillStyle = '#4a3420'; ctx.fillRect(W / 2 - 60, H / 2 + 2, 120, 6); ctx.fillStyle = '#e8a020'; ctx.fillRect(W / 2 - 60, H / 2 + 2, 120 * this.progress, 6);
       return;
     }
-    if (this.screen === 'game') this.game.draw(ctx); else if (this.screen === 'camp') ctx.drawImage(campBackdrop(W, this.save.faction === 'them'), 0, 0); else this.drawMenuBackdrop(ctx);
+    if (this.screen === 'game') this.game.draw(ctx); else if (this.screen === 'map' && this.save && this.mapData()) this.drawMapWorld(ctx); else if (this.screen === 'camp') ctx.drawImage(campBackdrop(W, this.save.faction === 'them'), 0, 0); else this.drawMenuBackdrop(ctx);
     ctx.save(); if (this.inDesignSpace()) ctx.translate(this.ox, 0);
     if (this.screen === 'game') {
       if (this.overlay === 'pause') {
@@ -564,9 +680,10 @@ class App {
       const d = { title: () => this.drawTitle(ctx), slots: () => ribbon(ctx, 'CHOOSE A SAVE', DW / 2, 10, 2),
         faction: () => ribbon(ctx, 'CHOOSE YOUR SIDE', DW / 2, 8, 2), heroes: () => this.drawHeroesHead(ctx),
         levels: () => this.drawLevels(ctx), camp: () => this.drawCamp(ctx), credits: () => this.drawCredits(ctx),
-        options: () => this.drawOptions(ctx), records: () => this.drawRecords(ctx) }[this.screen];
+        options: () => this.drawOptions(ctx), records: () => this.drawRecords(ctx), map: () => this.drawMap(ctx) }[this.screen];
       if (d) d();
     }
+    if (this.story) this.drawStory(ctx);
     for (const b of this.buttons) b.draw(ctx, this);
     ctx.restore();
     if (this.toasts.length) this.drawToasts(ctx);
@@ -755,13 +872,14 @@ class App {
   // Android back button / Escape: close dialog, pause, or go back one screen. Returns false only on the title screen.
   back() {
     if (this.dialog) { this.dialog(); return true; }
+    if (this.story) { this.closeStory(); return true; }
     if (this.screen === 'game') {
       if (this.overlay === 'pause') { this.overlay = null; this.buttons = []; }
       else if (this.overlay === 'results') this.go('camp');
       else if (!this.overlay) this.pause();
       return true;
     }
-    const to = { slots: 'title', faction: 'slots', options: 'title', credits: 'title', heroes: 'camp', levels: 'camp', records: 'camp', camp: 'slots' }[this.screen];
+    const to = { slots: 'title', faction: 'slots', options: 'title', credits: 'title', heroes: 'camp', levels: 'camp', records: 'camp', map: 'camp', camp: 'slots' }[this.screen];
     if (!to) return this.screen !== 'title';
     if (to === 'slots' && this.screen === 'camp') { this.save = null; this.slot = 0; }
     this.go(to); return true;

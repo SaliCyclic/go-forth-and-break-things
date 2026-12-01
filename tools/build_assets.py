@@ -267,5 +267,10 @@ for key, (d, files) in BIG.items():
 
 # (camp scenes are drawn in code: game/src/camp.js)
 
+# ---------- story-mode world maps (PONETI, Pixel Map Creator) ----------
+import build_map
+build_map.build(ROOT, A, manifest, save)
+
+
 with open(os.path.join(A, 'manifest.json'), 'w') as f: json.dump(manifest, f, indent=1)
 print('ok', sum(len(fs) for _, _, fs in os.walk(A)), 'files')
