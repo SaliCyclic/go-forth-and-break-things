@@ -1,9 +1,9 @@
 // App shell: loading, screens, input, saving, loop (MIT)
-import { W, DW, H, setW, MAX_LEVEL, CAMP, campCost, biomeOf, FACTIONS, HEROES, MASTERY_MAX, masteryCost, dailyInfo, ACHIEVEMENTS, SIDE_QUESTS } from './data.js';
+import { W, DW, H, setW, MAX_LEVEL, CAMP, campCost, biomeOf, FACTIONS, HEROES, MASTERY_MAX, masteryCost, dailyInfo, ACHIEVEMENTS, SIDE_QUESTS, GATE_PERKS, CURSES, curseBonus } from './data.js';
 import { Game, groundTexture } from './game.js';
-import { STORY, storyDue, wrapText } from './story.js';
+import { STORY, storyDue } from './story.js';
 import { campBackdrop, campProps, campFlame, campPot, campSpit, CAMP_FIRE } from './camp.js';
-import { drawText, textWidth } from './font.js';
+import { drawText, textWidth, wrapText } from './font.js';
 import { initAudio, sfx, setSfx, setMusic, playMusic, setMusicChapter } from './audio.js';
 import { UI, INK, INK_SOFT, PAL, setTheme, panel, smallTile, Button, ribbon, drawStar, drawTent, shortNum, hudChip } from './ui.js';
 
@@ -99,7 +99,7 @@ const emptyCamp = () => Object.fromEntries(Object.keys(CAMP).map(k => [k, 0]));
 function newSave(faction) {
   const heroes = {};
   for (const id of FACTIONS[faction].heroes) heroes[id] = { u: HEROES[id].unlock === 0, m: 0 };
-  return { v: 2, faction, hero: FACTIONS[faction].heroes[0], heroes, unlocked: 1, stars: {}, coins: 0, camp: emptyCamp(), bestEndless: 0, runs: 0, created: Date.now(), stats: {}, ach: {}, daily: {} };
+  return { v: 2, faction, hero: FACTIONS[faction].heroes[0], heroes, unlocked: 1, stars: {}, coins: 0, camp: emptyCamp(), bestEndless: 0, runs: 0, created: Date.now(), stats: {}, ach: {}, daily: {}, starReward: {}, endlessTop: {}, curses: {} };
 }
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
@@ -199,7 +199,8 @@ class App {
   }
   go(screen) {
     this.screen = screen; this.buttons = []; this.overlay = null; this.story = null;
-    if (screen !== 'map') this.mapAnim = null;   // leaving mid-animation must not block story cards elsewhere this.confirmErase = this.confirmErase && screen === 'slots' ? this.confirmErase : 0;
+    if (screen !== 'map') { this.mapAnim = null; this.mapCurses = false; }   // leaving mid-animation must not block story cards elsewhere
+    this.confirmErase = this.confirmErase && screen === 'slots' ? this.confirmErase : 0;
     this.applyTheme();
     const b = {
       title: () => this.buildTitle(), slots: () => this.buildSlots(), faction: () => this.buildFaction(),
@@ -229,7 +230,7 @@ class App {
   // ----- options -----
   buildOptions() {
     const S = this.settings; const cx = DW / 2;
-    const row = (i, label, value, fn) => new Button(cx - 110, 40 + i * 24, 220, 20, `${label}: ${value}`, () => { fn(); this.persistSettings(); this.go('options'); }, { kind: 'tile' });
+    const row = (i, label, value, fn) => new Button(cx - 110, 34 + i * 20, 220, 18, `${label}: ${value}`, () => { fn(); this.persistSettings(); this.go('options'); }, { kind: 'tile' });
     this.buttons = [
       row(0, 'SOUND', S.sfx ? 'ON' : 'OFF', () => { S.sfx = !S.sfx; setSfx(S.sfx); }),
       row(1, 'MUSIC', S.music ? 'ON' : 'OFF', () => { S.music = !S.music; setMusic(S.music); }),
@@ -237,6 +238,8 @@ class App {
       row(3, 'VIBRATION', S.vibe ? 'ON' : 'OFF', () => { S.vibe = !S.vibe; if (S.vibe) this.vibrate(30); }),
       row(4, 'SCREEN FLASH & SHAKE', S.calm ? 'REDUCED' : 'FULL', () => { S.calm = !S.calm; }),
       row(5, 'TUTORIAL HINTS', Object.keys(S.hints || {}).length ? 'SEEN' : 'READY', () => { S.hints = {}; }),
+      row(6, 'STORY & HINT TEXT', S.bigText ? 'LARGE' : 'NORMAL', () => { S.bigText = !S.bigText; }),
+      row(7, 'PERFORMANCE MODE', S.lite ? 'ON' : 'OFF', () => { S.lite = !S.lite; }),
       new Button(4, H - 26, 76, 22, '< BACK', () => this.go('title')),
     ];
   }
@@ -257,7 +260,17 @@ class App {
       return;
     }
     this.mapSel = cur; this.centerMap(cur);
-    this.mapButtons();
+    this.mapButtons(); this.checkStarRewards();
+  }
+  // every chapter has 60 stars (20 levels x 3); collecting them all pays out once
+  chapterStars(r) { let n = 0; for (let L = r * 20 + 1; L <= r * 20 + 20; L++) n += this.save.stars[L] || 0; return n; }
+  checkStarRewards() {
+    const sv = this.save; sv.starReward = sv.starReward || {};
+    for (let r = 0; r < 5; r++) if (!sv.starReward[r] && this.chapterStars(r) >= 60) {
+      const c = 1000 * (r + 1); sv.starReward[r] = 1; sv.coins += c;
+      this.toasts.push({ text: `CHAPTER ${r + 1}: ALL 60 STARS!`, sub: `+${c} COINS`, t: 0 }); sfx.win();
+    }
+    this.persist();
   }
   finishMapAnim() {
     const a = this.mapAnim; if (!a) return;
@@ -294,6 +307,7 @@ class App {
     this.save.hero = ids[(ids.indexOf(this.save.hero) + 1) % ids.length]; this.persist(); sfx.pickup();
   }
   mapButtons() {
+    if (this.mapCurses) return this.curseButtons();
     if (this.mapSide !== undefined && this.mapSide !== null) return this.sideButtons();
     const L = this.mapSel; const locked = L > this.save.unlocked;
     this.buttons = [
@@ -301,7 +315,25 @@ class App {
       new Button(84, H - 28, 60, 22, 'STORY', () => this.showStory(Math.min(4, Math.floor((L - 1) / 20)), false)),
       new Button(DW - 88, H - 28, 84, 22, locked ? 'LOCKED' : 'PLAY >', () => this.startGame({ level: L }), { style: locked ? 'plain' : 'go', disabled: locked }),
       this.heroButton(),
+      this.curseButton(),
     ];
+  }
+  curseButton() {
+    const b = curseBonus(this.save.curses);
+    return new Button(4, 28, 112, 16, b ? `CURSED: +${Math.round(b * 100)}% COINS` : 'CURSES: OFF', () => { this.mapCurses = true; this.mapButtons(); },
+      { kind: 'tile', fill: b ? PAL.boss : PAL.fill, edgeC: b ? PAL.bossEdge : PAL.edge });
+  }
+  curseButtons() {   // optional handicaps for story levels, each worth extra coins
+    const cs = this.save.curses || (this.save.curses = {}); const cx = DW / 2;
+    this.buttons = CURSES.map((c, i) => new Button(cx - 120, 52 + i * 30, 240, 26, '', () => { cs[c.id] = !cs[c.id]; this.persist(); this.mapButtons(); }, {
+      kind: 'tile', fill: cs[c.id] ? PAL.boss : PAL.fill, edgeC: cs[c.id] ? PAL.bossEdge : PAL.edge,
+      extra: (ctx, bt, py) => {
+        ctx.fillStyle = '#2a1c12'; ctx.fillRect(bt.x + 8, py + 8, 10, 10); ctx.fillStyle = cs[c.id] ? PAL.accent : PAL.off; ctx.fillRect(bt.x + 9, py + 9, 8, 8);
+        drawText(ctx, c.name, bt.x + 26, py + 5, { color: INK, outline: null });
+        drawText(ctx, c.desc, bt.x + 26, py + 15, { color: INK_SOFT, outline: null });
+        drawText(ctx, `+${Math.round(c.bonus * 100)}% COINS`, bt.x + bt.w - 8, py + 10, { align: 'right', color: PAL.gold, outline: null });
+      } }));
+    this.buttons.push(new Button(cx - 50, 146, 100, 22, 'DONE', () => { this.mapCurses = false; this.mapButtons(); }, { style: 'go' }));
   }
   heroButton() {
     const h = this.hero();
@@ -354,7 +386,7 @@ class App {
       if (!anim || at > 0.45) ctx.drawImage(ruins[r], hx, hy);
       else if (Math.floor(a.t * 12) % 2 === 0) { ctx.fillStyle = 'rgba(255,240,200,0.55)'; ctx.fillRect(hx, hy, h.w, h.h); }
       // smoke
-      for (let k = 0; k < (anim ? 14 : 4); k++) {
+      for (let k = 0; k < (anim ? (this.settings.lite ? 6 : 14) : (this.settings.lite ? 2 : 4)); k++) {
         const ph = (t * (anim ? 0.9 : 0.35) + k * 0.37) % 1; const sx = hx + h.w * (0.2 + 0.6 * ((k * 0.61) % 1)) + Math.sin(t * 2 + k) * 3 * ph;
         const sy = hy + h.h * 0.4 - ph * (anim ? 40 : 22); const sz = anim ? 3 + ph * 5 : 2 + ph * 3;
         ctx.fillStyle = `rgba(${anim ? '120,110,100' : '90,84,80'},${(1 - ph) * (anim ? 0.6 : 0.35)})`; ctx.fillRect(Math.round(sx - sz / 2), Math.round(sy - sz / 2), Math.round(sz), Math.round(sz));
@@ -378,11 +410,15 @@ class App {
       const done = L < un, cur = L === un, col = done ? 'gold' : cur ? 'white' : 'grey';
       if (L % 20 === 0) icon('crown_' + (done ? 'gold' : cur ? 'red' : 'grey'), x, y - 2);
       else if (L % 5 === 0) icon('skull_' + (done ? 'gold' : cur ? 'red' : 'grey'), x, y - 1);
-      else {
-        const r = cur ? 3 : 2;
-        ctx.fillStyle = '#2a1c12'; ctx.fillRect(x - r - 1, y - r - 1, r * 2 + 3, r * 2 + 3);
-        ctx.fillStyle = { gold: '#e8b030', white: '#fff4dc', grey: '#7a7468' }[col]; ctx.fillRect(x - r, y - r, r * 2 + 1, r * 2 + 1);
-        if (done && (this.save.stars[L] || 0) >= 3) { ctx.fillStyle = '#fff4dc'; ctx.fillRect(x, y - 1, 1, 3); ctx.fillRect(x - 1, y, 3, 1); }
+      else if (done) {   // cleared: a tick (white tick = all 3 stars)
+        ctx.fillStyle = '#2a1c12'; ctx.fillRect(x - 4, y - 4, 9, 9); ctx.fillStyle = '#e8b030'; ctx.fillRect(x - 3, y - 3, 7, 7);
+        ctx.fillStyle = (this.save.stars[L] || 0) >= 3 ? '#fff4dc' : '#5a3a10';
+        ctx.fillRect(x - 2, y, 1, 1); ctx.fillRect(x - 1, y + 1, 1, 1); ctx.fillRect(x, y, 1, 1); ctx.fillRect(x + 1, y - 1, 1, 1); ctx.fillRect(x + 2, y - 2, 1, 1);
+      } else if (cur) {
+        ctx.fillStyle = '#2a1c12'; ctx.fillRect(x - 4, y - 4, 9, 9); ctx.fillStyle = '#fff4dc'; ctx.fillRect(x - 3, y - 3, 7, 7);
+      } else {   // locked: a little padlock
+        ctx.fillStyle = '#2a1c12'; ctx.fillRect(x - 3, y - 1, 7, 6); ctx.fillRect(x - 2, y - 4, 5, 1); ctx.fillRect(x - 2, y - 4, 1, 3); ctx.fillRect(x + 2, y - 4, 1, 3);
+        ctx.fillStyle = '#8a8478'; ctx.fillRect(x - 2, y, 5, 4); ctx.fillStyle = '#2a1c12'; ctx.fillRect(x, y + 1, 1, 2);
       }
       if (cur && Math.floor(t * 3) % 2 === 0) { ctx.strokeStyle = '#fff4dc'; ctx.strokeRect(x - 6.5, y - 6.5, 13, 13); }
     }
@@ -403,8 +439,17 @@ class App {
     const names = this.assets.biomeSet(this.save.faction);
     if (!this.story) ribbon(ctx, `CHAPTER ${reg + 1}: ${names[reg].name.toUpperCase()}`, DW / 2, 4, 1);
     this.coinBadge(ctx, DW - 74, 4, this.save.coins);
+    const cs = this.chapterStars(reg), full = this.save.starReward && this.save.starReward[reg];
+    smallTile(ctx, DW - 74, 22, 70, 16, PAL.fill, PAL.edge); drawStar(ctx, DW - 71, 25, cs > 0, 1);
+    drawText(ctx, full ? `${cs}/60 DONE` : `${cs}/60`, DW - 58, 27, { color: full ? PAL.good : INK, outline: null });
     // selected stop info, between the buttons
     if (this.mapAnim) return;
+    if (this.mapCurses) {
+      ctx.fillStyle = 'rgba(10,6,4,0.55)'; ctx.fillRect(-this.ox, 0, W, H);
+      panel(ctx, DW / 2 - 132, 30, 264, 146, { ornate: false });
+      drawText(ctx, 'CURSES  (STORY LEVELS ONLY)', DW / 2, 38, { align: 'center', color: PAL.accent, outline: null });
+      return;
+    }
     if (this.mapSide !== null && this.mapSide !== undefined) {
       const q = SIDE_QUESTS[this.mapSide]; const done = this.save.sides && this.save.sides[this.mapSide];
       smallTile(ctx, 84, H - 28, DW - 176, 22, PAL.fill, PAL.edge);
@@ -422,9 +467,18 @@ class App {
 
   // ----- story cards -----
   showStory(i, markSeen) {
-    this.story = { i, lines: wrapText(STORY[this.save.faction][i].text, 44), mark: markSeen };
-    this.storyPrev = this.buttons;
-    this.buttons = [new Button(DW / 2 - 60, 166, 120, 22, 'CONTINUE', () => this.closeStory(), { style: 'go' })];
+    const big = !!this.settings.bigText;
+    const lines = wrapText(STORY[this.save.faction][i].text, big ? 24 : 44), per = big ? 5 : 9;
+    const pages = []; for (let k = 0; k < lines.length; k += per) pages.push(lines.slice(k, k + per));
+    this.story = { i, pages, page: 0, big, mark: markSeen }; sfx.sting();
+    this.storyPrev = this.buttons; this.storyButtons();
+  }
+  storyButtons() {   // large text splits a card into pages
+    const s = this.story; const last = s.page >= s.pages.length - 1;
+    this.buttons = [new Button(DW / 2 - 60, 166, 120, 22, last ? 'CONTINUE' : 'NEXT >', () => {
+      if (last) this.closeStory(); else { s.page++; this.storyButtons(); }
+    }, { style: 'go' })];
+    if (s.pages.length > 1) this.buttons.push(new Button(DW / 2 + 66, 168, 44, 18, `${s.page + 1}/${s.pages.length}`, () => {}, { kind: 'tile', disabled: true }));
   }
   closeStory() {
     const s = this.story; this.story = null;
@@ -436,7 +490,9 @@ class App {
     ctx.fillStyle = 'rgba(10,6,4,0.6)'; ctx.fillRect(-this.ox, 0, W, H);
     panel(ctx, 40, 26, DW - 80, 168, { ornate: false });
     ribbon(ctx, card.title, DW / 2, 18, 1);
-    s.lines.forEach((ln, k) => drawText(ctx, ln, DW / 2, 54 + k * 12, { align: 'center', color: INK, outline: null }));
+    const lines = s.pages[s.page] || [];
+    if (s.big) lines.forEach((ln, k) => drawText(ctx, ln, DW / 2, 52 + k * 21, { align: 'center', scale: 2, color: INK, outline: null }));
+    else lines.forEach((ln, k) => drawText(ctx, ln, DW / 2, 54 + k * 12, { align: 'center', color: INK, outline: null }));
   }
 
   // ----- credits -----
@@ -541,12 +597,13 @@ class App {
           this.drawChar(ctx, h.sheet, st.u ? h.atk : 'idle', cx - 4, py + 66, { scale: 2, speed: 9 });
           ctx.restore();
           if (!st.u) { ctx.drawImage(UI.lock, bt.x + bt.w - 18, py + 16, 14, 14); }
-          drawText(ctx, h.tdesc, cx, py + 72, { align: 'center', color: PAL.accent, outline: null });
-          drawText(ctx, h.mastery, cx, py + 84, { align: 'center', color: INK, outline: null });
-          drawText(ctx, `${st.m}/${MASTERY_MAX}`, cx, py + 93, { align: 'center', color: INK, outline: null });
-          drawText(ctx, h.mdesc, cx, py + 104, { align: 'center', color: INK_SOFT, outline: null });
-          if (this.save.hero === id) drawText(ctx, 'SELECTED', cx, py + 115, { align: 'center', color: PAL.good, outline: null });
-          else if (st.u) drawText(ctx, 'TAP TO PICK', cx, py + 115, { align: 'center', color: INK_SOFT, outline: null });
+          drawText(ctx, h.tdesc, cx, py + 71, { align: 'center', color: PAL.accent, outline: null });
+          drawText(ctx, GATE_PERKS[h.trait] || '', cx, py + 79, { align: 'center', color: INK_SOFT, outline: null });
+          drawText(ctx, h.mastery, cx, py + 89, { align: 'center', color: INK, outline: null });
+          drawText(ctx, `${st.m}/${MASTERY_MAX}`, cx, py + 97, { align: 'center', color: INK, outline: null });
+          drawText(ctx, h.mdesc, cx, py + 106, { align: 'center', color: INK_SOFT, outline: null });
+          if (this.save.hero === id) drawText(ctx, 'SELECTED', cx, py + 116, { align: 'center', color: PAL.good, outline: null });
+          else if (st.u) drawText(ctx, 'TAP TO PICK', cx, py + 116, { align: 'center', color: INK_SOFT, outline: null });
         } }));
       const cost = st.u ? masteryCost(st.m) : h.unlock; const max = st.u && st.m >= MASTERY_MAX;
       b.push(new Button(x + 1, 166, 70, 18, max ? 'MASTERED' : `${st.u ? 'TRAIN' : 'UNLOCK'} ${shortNum(cost)}`, () => {
@@ -595,9 +652,18 @@ class App {
         } }));
       b.push(new Button(PX + 137, y, 47, 17, max ? 'MAX' : shortNum(cost), () => {
         if (max || this.save.coins < cost) { sfx.gateBad(); this.campSel = k; this.go('camp'); return; }
-        this.save.coins -= cost; this.save.camp[k]++; this.campSel = k; this.checkAch(); this.persist(); sfx.pickup(); this.campFlash = { k, t: this.t }; this.go('camp');
+        this.save.coins -= cost; this.save.camp[k]++; this.campSel = k; this.checkAch(); this.persist(); sfx.pickup(); this.campFlash = { k, t: this.t };
+        if (!this.settings.hints.camp) { this.settings.hints.camp = 1; this.persistSettings(); }
+        this.go('camp');
       }, { kind: 'tile', disabled: max || this.save.coins < cost, fill: PAL.coinFill, edgeC: PAL.coinEdge, ink: PAL.gold }));
     });
+    // first visit with coins to spend: point at the cheapest upgrade you can afford (once per device)
+    this.campTip = null;
+    if (!this.settings.hints.camp && !this.input.bot) {
+      let best = null;
+      keys.forEach((k, i) => { const lv = this.save.camp[k]; const c = campCost(k, lv); if (lv < CAMP[k].max && c <= this.save.coins && (!best || c < best.c)) best = { k, c, i }; });
+      if (best) this.campTip = { x: PX + 137 + 47, y: PY + 28 + best.i * 18 + 8 };
+    }
     const next = Math.min(this.save.unlocked, MAX_LEVEL);
     b.push(new Button(4, 4, 150, 22, `MARCH! LV ${next}`, () => this.startGame({ level: next }), { style: 'go' }));
     b.push(new Button(4, 28, 74, 22, 'MAP', () => this.go('map')));
@@ -605,7 +671,7 @@ class App {
     b.push(new Button(4, 52, 150, 22, 'CHAMPIONS', () => this.go('heroes'), { icon: this.assets.icons.u_men }));
     const dly = dailyInfo(); const doneToday = this.save.daily && this.save.daily.won === dly.key;
     b.push(new Button(4, 76, 74, 22, doneToday ? 'DAILY OK' : 'DAILY', () => this.startGame({ daily: true })));
-    b.push(new Button(80, 76, 74, 22, 'RECORDS', () => { this.recPage = 0; this.go('records'); }));
+    b.push(new Button(80, 76, 74, 22, 'RECORDS', () => { this.recHero = null; this.go('records'); }));
     b.push(new Button(4, 100, 74, 22, '< SAVES', () => { this.save = null; this.slot = 0; this.go('slots'); }));
     this.buttons = b;
   }
@@ -642,13 +708,20 @@ class App {
     add('kills', game.kills); add(won ? 'wins' : 'losses', 1); add('gates', game.run.gates); add('crates', game.run.crates);
     add('bosses', game.run.bosses); add('dodges', game.run.dodges); add('coins', game.coins); add('time', Math.round(game.t));
     st.bestSquad = Math.max(st.bestSquad || 0, game.peak);
-    let dailyBonus = 0;
+    let dailyBonus = 0, endlessRank = 0;
     if (game.side) {
       const i = game.side.r; this.save.sides = this.save.sides || {};
       if (won && !this.save.sides[i]) { dailyBonus = game.side.reward; this.save.coins += dailyBonus; this.save.sides[i] = Date.now(); }
     } else if (game.daily) {
       if (won) { add('dailyWins', 1); if (this.save.daily.won !== game.daily.key) { dailyBonus = 100 + game.level * 8; this.save.coins += dailyBonus; this.save.daily = { won: game.daily.key }; } }
-    } else if (game.endless) this.save.bestEndless = Math.max(this.save.bestEndless, game.endlessWave);
+    } else if (game.endless) {
+      this.save.bestEndless = Math.max(this.save.bestEndless, game.endlessWave);
+      // top-5 endless runs per champion
+      const tops = this.save.endlessTop || (this.save.endlessTop = {}); const list = tops[game.heroId] || (tops[game.heroId] = []);
+      const entry = { w: game.endlessWave, p: game.peak, b: (game.cardsTaken || []).length, d: Date.now() };
+      list.push(entry); list.sort((a, b) => b.w - a.w || b.p - a.p); list.length = Math.min(list.length, 5);
+      endlessRank = list.indexOf(entry) + 1;
+    }
     else if (!won) { const rl = this.save.rally; this.save.rally = rl && rl.level === game.level ? { level: game.level, n: rl.n + 1 } : { level: game.level, n: 1 }; }
     else if (won) {
       this.save.rally = null;
@@ -660,7 +733,7 @@ class App {
     }
     this.checkAch();
     this.persist();
-    this.result = { won, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, stars: game.stars, kills: game.kills, waveReached: game.wave };
+    this.result = { won, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, endlessRank, stars: game.stars, kills: game.kills, waveReached: game.wave };
     if (window.__ippResults) window.__ippResults.push({ ...this.result, count: game.count, t: game.t, cards: game.cardsTaken });
     setTimeout(() => this.showResults(), this.speed > 1 ? 50 : 1300);
   }
@@ -704,7 +777,7 @@ class App {
       try { c.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       const [x, y] = this.toLogical(e);
       this.pressBtn = [...this.buttons].reverse().find(b => b.hit(x, y) && !b.disabled) || null;
-      if (!this.pressBtn && this.screen === 'map' && !this.story && !this.mapAnim) { this.mapVel = 0; this.mapDrag = { x: x + this.ox, y, moved: 0, id: e.pointerId }; }
+      if (!this.pressBtn && this.screen === 'map' && !this.story && !this.mapAnim && !this.mapCurses) { this.mapVel = 0; this.mapDrag = { x: x + this.ox, y, moved: 0, id: e.pointerId }; }
       if (!this.pressBtn && this.screen === 'game' && !this.overlay) {
         if (x > DW - 22 && y < 16) { this.pause(); return; }
         this.drag = { y, id: e.pointerId };
@@ -739,8 +812,8 @@ class App {
       if (k === 'ArrowUp' || k === 'w' || k === 'W') this.input.up = v;
       else if (k === 'ArrowDown' || k === 's' || k === 'S') this.input.down = v;
       else if (v && k === 'Escape') this.back();
-      else if (v && this.screen === 'map' && !this.story && (k === 'ArrowRight' || k === 'ArrowLeft' || k === 'd' || k === 'a')) this.mapSelect(this.mapSel + (k === 'ArrowRight' || k === 'd' ? 1 : -1), true);
-      else if (v && this.screen === 'map' && !this.story && k === 'Enter' && this.mapSel <= this.save.unlocked) this.startGame({ level: this.mapSel });
+      else if (v && this.screen === 'map' && !this.story && !this.mapCurses && (k === 'ArrowRight' || k === 'ArrowLeft' || k === 'd' || k === 'a')) this.mapSelect(this.mapSel + (k === 'ArrowRight' || k === 'd' ? 1 : -1), true);
+      else if (v && this.screen === 'map' && !this.story && !this.mapCurses && k === 'Enter' && this.mapSel <= this.save.unlocked) this.startGame({ level: this.mapSel });
       else if (v && (k === 'p' || k === 'P')) { if (this.overlay === 'pause') { this.overlay = null; this.buttons = []; } else this.pause(); }
       else if (v && this.overlay === 'draft' && ['1', '2', '3'].includes(k)) { const b = this.buttons[+k - 1]; if (b) b.onClick(); }
       else return;
@@ -808,6 +881,7 @@ class App {
     }
     if (this.story) this.drawStory(ctx);
     for (const b of this.buttons) b.draw(ctx, this);
+    if (this.screen === 'camp' && this.campTip && !this.story) this.drawCampTip(ctx);
     ctx.restore();
     if (this.toasts.length) this.drawToasts(ctx);
     if (this.debug) {
@@ -824,6 +898,16 @@ class App {
     ctx.save(); ctx.translate(Math.round(x), Math.round(y)); if (flip) ctx.scale(-1, 1);
     ctx.drawImage(img, f * m.fw, a.row * m.fh, m.fw, m.fh, -m.ax * scale, -m.ay * scale, m.fw * scale, m.fh * scale);
     ctx.restore();
+  }
+  drawCampTip(ctx) {
+    const { x, y } = this.campTip; const bob = Math.round(Math.abs(Math.sin(this.t * 5)) * 4);
+    const ax = Math.min(DW - 8, x + 2 + bob);
+    ctx.fillStyle = '#2a1206'; for (let r = 0; r < 7; r++) ctx.fillRect(ax + r - 1, y - r - 1, 2, r * 2 + 3);
+    ctx.fillStyle = '#ffd34d'; for (let r = 0; r < 6; r++) ctx.fillRect(ax + r, y - r, 1, r * 2 + 1);
+    const tx = 86, ty = 128;   // over the camp scene, clear of the buttons
+    hudChip(ctx, tx, ty, 100, 24);
+    drawText(ctx, 'SPEND COINS ON', tx + 50, ty + 4, { align: 'center', color: INK, outline: null });
+    drawText(ctx, 'UPGRADES >', tx + 50, ty + 13, { align: 'center', color: PAL.accent, outline: null });
   }
   coinBadge(ctx, x, y, n) {
     smallTile(ctx, x, y, 70, 16, PAL.coinFill, PAL.coinEdge);
@@ -934,7 +1018,7 @@ class App {
     if (r.won && !r.endless) for (let s = 0; s < 3; s++) drawStar(ctx, DW / 2 - 34 + s * 24, 52, s < r.stars);
     let y = r.won && !r.endless ? 80 : 58;
     const line = (t, c = INK) => { drawText(ctx, t, DW / 2, y, { align: 'center', color: c, outline: null }); y += 12; };
-    if (r.endless) { line(`WAVES SURVIVED: ${r.wave}`); line(`BEST: ${this.save.bestEndless}`, PAL.accent); }
+    if (r.endless) { line(`WAVES SURVIVED: ${r.wave}`); line(`BEST: ${this.save.bestEndless}`, PAL.accent); if (r.endlessRank) line(`TOP 5 FOR THIS CHAMPION: #${r.endlessRank}`, PAL.good); }
     else line(`${r.side ? r.side.name : 'LEVEL ' + r.level}  ${r.won ? 'CLEARED' : `FELL ON WAVE ${Math.min(3, r.waveReached + 1)}/3`}`);
     line(`ENEMIES SLAIN: ${r.kills}`, INK_SOFT);
     // coin breakdown; the purse line matches the HUD counter exactly
@@ -968,9 +1052,33 @@ class App {
     drawText(ctx, tt.sub, x + 24, y + 14, { color: INK, outline: null });
   }
   buildRecords() {
-    this.buttons = [new Button(4, H - 26, 76, 22, '< CAMP', () => this.go('camp'))];
+    this.buttons = [new Button(4, H - 26, 76, 22, '< CAMP', () => { this.recHero = null; this.go('camp'); })];
+    const ids = FACTIONS[this.save.faction].heroes;
+    if (!this.recHero) this.buttons.push(new Button(DW - 110, H - 26, 106, 22, 'ENDLESS TOP 5', () => { this.recHero = this.save.hero; this.go('records'); }));
+    else {
+      const i = ids.indexOf(this.recHero);
+      this.buttons.push(new Button(DW - 110, H - 26, 106, 22, 'STATS', () => { this.recHero = null; this.go('records'); }));
+      this.buttons.push(new Button(60, 60, 30, 22, '<', () => { this.recHero = ids[(i + ids.length - 1) % ids.length]; this.go('records'); }));
+      this.buttons.push(new Button(DW - 90, 60, 30, 22, '>', () => { this.recHero = ids[(i + 1) % ids.length]; this.go('records'); }));
+    }
+  }
+  drawEndlessTop(ctx) {
+    const h = HEROES[this.recHero]; const list = (this.save.endlessTop && this.save.endlessTop[this.recHero]) || [];
+    ribbon(ctx, 'ENDLESS TOP 5', DW / 2, 4, 2);
+    panel(ctx, 50, 30, DW - 100, 158);
+    this.drawChar(ctx, h.sheet, 'idle', DW / 2 - 40, 80, { speed: 6 });
+    drawText(ctx, h.name, DW / 2 - 24, 66, { color: INK, outline: null });
+    const cols = [76, 112, 160, 210, 258];
+    ['#', 'WAVE', 'ARMY', 'BOONS', 'DATE'].forEach((t, k) => drawText(ctx, t, cols[k], 94, { color: PAL.accent, outline: null }));
+    if (!list.length) drawText(ctx, 'NO ENDLESS RUNS YET', DW / 2, 124, { align: 'center', color: INK_SOFT, outline: null });
+    list.forEach((e, k) => {
+      const y = 108 + k * 14; const d = new Date(e.d);
+      const row = [`${k + 1}`, `${e.w}`, shortNum(e.p), `${e.b}`, `${d.getDate()}/${d.getMonth() + 1}/${String(d.getFullYear()).slice(2)}`];
+      row.forEach((t, c) => drawText(ctx, t, cols[c], y, { color: k === 0 ? PAL.gold : INK, outline: null }));
+    });
   }
   drawRecords(ctx) {
+    if (this.recHero) return this.drawEndlessTop(ctx);
     const sv = this.save; const st = sv.stats || {};
     ribbon(ctx, 'RECORDS', DW / 2, 4, 2);
     panel(ctx, 4, 28, 130, 160); panel(ctx, 138, 28, 242, 186);
@@ -996,6 +1104,7 @@ class App {
   back() {
     if (this.dialog) { this.dialog(); return true; }
     if (this.story) { this.closeStory(); return true; }
+    if (this.screen === 'map' && this.mapCurses) { this.mapCurses = false; this.mapButtons(); return true; }
     if (this.screen === 'game') {
       if (this.overlay === 'pause') { this.overlay = null; this.buttons = []; }
       else if (this.overlay === 'results') this.go('camp');

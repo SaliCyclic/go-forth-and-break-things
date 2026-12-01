@@ -7,19 +7,21 @@ Available on Itch.io here: https://salicyclic.itch.io/go-forth-and-break-things
 ## Features
 
 - **Two factions:** *Us* (The Realm, humans fighting monsters) or *Them* (The Horde, monsters fighting humans). Each has its own heroes, enemies, bosses, landscapes and camp.
-- **10 heroes:** 5 per faction, each with its own upgradable attack.
+- **10 heroes:** 5 per faction, each with its own upgradable attack and a gate perk (for example, crits also charge gates, or blasts reach both doors).
   - The Realm: Archer, Lancer, Wizard, Priest, Swordsman.
   - The Horde: Orc Raider, Bone Archer, Imp, Necromancer, Orc Rider.
 - **100 levels:**
-  - 3 waves each, then a mini-boss, plus a full boss every 5th level.
+  - 3 waves each, then a mini-boss, plus a full boss every 5th level. Each big boss has a signature move: a double slam, a charge, a blink or a summon.
   - Progress is automatically saved after every level.
 - **Story mode:** a scrolling world map with five chapters per faction, story cards as each region opens, and an enemy stronghold at the end of every chapter.
-- **Endless mode:** survive as many waves as you can.
+  - Side quests, a coin reward for collecting all 60 stars in a chapter, and optional curses that make story levels harder for extra coins.
+- **Endless mode:** survive as many waves as you can. Your top 5 runs per hero are kept on the Records screen.
 - **Daily challenge:** one seeded level per day with a twist (Gold Rush, Swarm, Glass Cannon, Gate Storm) and a once-a-day reward.
 - **Records:** lifetime stats and 14 achievements with coin rewards.
 - **Rogue-lite camp:**
   - You keep your coins on defeat.
   - 8 permanent upgrades, plus hero unlocks and mastery.
+- **Options:** sound, music, theme, vibration, reduced flash/shake, large story and hint text, and a performance mode for older phones.
 - **Saves:** 3 save slots, with copyable save codes to move a save between devices (Export / Import on the save screen).
 
 ## Run it
@@ -47,6 +49,7 @@ Python 3 with Pillow and NumPy is required. `.7z` files are read by `tools/un7z.
 - `sim.mjs`: runs levels with the autopilot.
 - `career.mjs`: plays, buys upgrades and retries to check progression pacing.
 - `shot.mjs`: takes screenshots.
+- `sweep.mjs`: visits every screen and plays every hero, the daily, both side quests and endless. Exits non-zero on any error; CI runs it before each release build.
 
 Install with `npm i playwright`.
 

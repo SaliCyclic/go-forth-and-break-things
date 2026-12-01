@@ -1,8 +1,8 @@
 // Core gameplay (MIT). Side-scrolling: squad on the left moves up/down, fires right; world scrolls right->left.
 // Coordinates: x = screen x (progress axis), y = feet line (lateral axis, inside LANE_T..LANE_B).
-import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS,
+import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS, curseBonus,
   buildLevel, buildChunk, mulberry32, biomeOf } from './data.js';
-import { drawText } from './font.js';
+import { drawText, wrapText } from './font.js';
 import { hudChip, ribbon, INK, PAL } from './ui.js';
 import { sfx } from './audio.js';
 
@@ -62,6 +62,8 @@ export class Game {
     this.app = app; this.A = app.assets;
     this.level = level; this.endless = endless; this.daily = daily; this.side = side;
     this.calm = !!(app.settings && app.settings.calm);
+    this.lite = !!(app.settings && app.settings.lite);       // performance mode: fewer sprites and effects
+    this.bigText = !!(app.settings && app.settings.bigText);
     this.run = { gates: 0, crates: 0, bosses: 0, dodges: 0, slams: 0 };   // per-run stats, merged into the save at the end
     this.hitstop = 0; this.slam = null; this.hint = null; this.shotPool = [];
     this.biome = endless ? 0 : biomeOf(level);
@@ -104,11 +106,17 @@ export class Game {
       else if (m === 'swarm') this.hpMul = 0.7;
       else if (m === 'glass') { this.dmgMul *= 1.6; this.count = Math.max(3, Math.round(this.count / 2)); this.peak = this.count; }
     }
+    // map curses (story levels only): harder run, bigger purse
+    this.cursed = !endless && !daily && !side ? { ...(app.save.curses || {}) } : {};
+    if (this.cursed.tough) this.hpMul = (this.hpMul || 1) * 1.3;
+    if (this.cursed.nocrates) this.events = this.events.filter(e => e.type !== 'crate');
+    if (this.cursed.half) { this.count = Math.max(3, Math.round(this.count / 2)); this.peak = this.count; }
+    this.coinMul *= 1 + curseBonus(this.cursed);
     this.evi = 0;
     this.decorRng = mulberry32(level * 31 + 7);
     for (let x = 0; x < W + 40; x += 26) this.addDecor(x);
     this.showBanner(side ? side.name : daily ? 'DAILY CHALLENGE' : endless ? 'ENDLESS!' : `LEVEL ${level}`,
-      side ? side.desc : daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
+      side ? side.desc : daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : curseBonus(this.cursed) ? `CURSED: +${Math.round(curseBonus(this.cursed) * 100)}% COINS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
   }
 
   get diffL() { return this.endless ? 1 + this.endlessWave * 2.6 : this.level; }
@@ -241,6 +249,7 @@ export class Game {
       const list = BOSS_ROSTERS[this.foes][ev.mini ? 'mini' : 'boss']; const b = list[ev.boss % list.length];
       const bscale = b.scale ? b.scale * (ev.scale / (ev.mini ? 1.7 : 2.4)) : ev.scale;
       this.enemies.push({ x: (W + 26) + 40, y: LANE_MID + 12, kind: 'boss', name: b.name, sheet: b.sheet, tint: b.tint, scale: bscale, hr: this.hitR(b.sheet, bscale),
+        move: ev.mini ? null : b.move, moveN: 0,
         hp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), maxHp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), speed: ev.mini ? 11 : 8, atkT: ev.mini ? 3.2 : 2.6, power: 999, anim: 0, wave: ev.wave, hit: 0, boss: true, mini: !!ev.mini, final: !!ev.final,
         coin: ev.mini ? 25 + Math.floor(L) : 60 + Math.floor(L * 2) });
       this.waveAlive.set(ev.wave, (this.waveAlive.get(ev.wave) || 0) + 1);
@@ -317,12 +326,12 @@ export class Game {
         const ang = n > 1 ? (i - (n - 1) / 2) * 0.16 : (Math.random() - 0.5) * 0.03;
         const sh = this.shotPool.pop() || {};
         sh.x = p.x + 8; sh.y = p.y; sh.vx = Math.cos(ang) * w.speed; sh.vy = Math.sin(ang) * w.speed; sh.dmg = perArrow; sh.kind = w.kind;
-        sh.pierce = (w.pierce || 0) + this.pierceBonus; sh.splash = w.splash || 0; sh.homing = w.homing; sh.hitSet = null; sh.life = 2.4;
+        sh.pierce = (w.pierce || 0) + this.pierceBonus; sh.splash = w.splash || 0; sh.homing = w.homing; sh.hitSet = null; sh.life = 2.4; sh.gatesHit = null;
         this.shots.push(sh);
       }
       fired = true;
     }
-    if (fired) sfx.shoot(w.kind);
+    if (fired) sfx.shoot(w.kind, this.weapon);
   }
 
   updateShots(dt) {
@@ -344,10 +353,16 @@ export class Game {
       for (const g of this.gates) {
         if (g.done) continue;
         const cx = g.x - 7;
-        if (s.x >= cx && px < cx + 16) {
-          const i = s.y < LANE_MID ? 0 : 1;
-          this.chargeGate(g, i, s.dmg);
+        if (s.x >= cx && px < cx + 16 && !(s.gatesHit && s.gatesHit === g)) {
+          const i = s.y < LANE_MID ? 0 : 1; const tr = this.hero.trait, m = this.mastery;
+          let d = s.dmg;
+          if (tr === 'crit' && Math.random() < 0.1 + 0.04 * m) { d *= 2.5; this.addFx('hit', cx + 2, s.y - 10, 0.6); }   // crits count on gates too
+          if (tr === 'knock' && !Game.goodOp(g.sides[i].op)) d *= 1.5;                                                // batter bad doors open
+          this.chargeGate(g, i, d);
+          if (tr === 'splash') this.chargeGate(g, 1 - i, d * 0.4);                                                    // blasts reach both doors
+          if (tr === 'burn') g.sides[i].burn = Math.min(4, (g.sides[i].burn || 0) + 0.5);                             // doors keep smouldering
           if (Math.random() < 0.35) this.addFx('hit', cx + 2, s.y - 10, 0.35);
+          if (tr === 'pierce') { s.gatesHit = g; continue; }                                                          // shots carry on through
           alive = false; break;
         }
       }
@@ -464,6 +479,7 @@ export class Game {
   }
 
   pushFloat(f) {
+    if (this.lite && this.floats.length > 10) this.floats.shift();
     const hw = f.text.length * 3 + 10; f.x = Math.max(hw + 2, Math.min(W - hw - 2, f.x)); f.y = Math.max(44, f.y);
     for (let k = 0; k < 6; k++) {
       const hit = this.floats.find(o => Math.abs(o.x - f.x) < (o.text.length + f.text.length) * 3 + 12 && Math.abs(o.y - f.y) < 13);
@@ -477,6 +493,7 @@ export class Game {
   // ------- world objects ---------
   updateGates(dt, ds) {
     for (const g of this.gates) {
+      if (!g.done) for (let k = 0; k < 2; k++) if (g.sides[k].burn) { g.sides[k].burn = Math.max(0, g.sides[k].burn - dt * 0.5); this.chargeGate(g, k, this.dps * 0.12 * dt); }
       g.x -= ds; g.flash[0] = Math.max(0, g.flash[0] - dt); g.flash[1] = Math.max(0, g.flash[1] - dt); g.bump[0] = Math.max(0, g.bump[0] - dt); g.bump[1] = Math.max(0, g.bump[1] - dt);
       if (!g.done && g.x <= SQUAD_X + 4) {
         g.done = true; g.passT = 0;
@@ -492,8 +509,11 @@ export class Game {
         else if (op === 'pct') this.setCount(this.count - Math.ceil(this.count * val / 100));
         else if (op === 'lv') { this.wlv = Math.min(6, this.wlv + 1); label = `ATTACK LV${this.wlv}!`; }
         else if (op === 'sh') { this.shield = Math.min(60, this.shield + val); label = `+${val} SHIELD`; }
-        const diff = this.count - before; const good = diff > 0 || (diff === 0 && (op === 'lv' || op === 'sh'));
-        if (good) { sfx.gateGood(); this.float(SQUAD_X + 30, this.sy - 40, label || `+${diff}`, '#7dff7a'); this.app.vibrate(18); }
+        let diff = this.count - before;
+        if (diff < 0 && this.hero.trait === 'leech') { const back = Math.floor(-diff / 2); if (back > 0) { this.setCount(this.count + back); label = `-${-diff} (${back} RISE)`; diff = this.count - before; } }
+        if (this.hero.trait === 'bless' && (diff > 0 || op === 'lv' || op === 'sh')) this.shield = Math.min(60, this.shield + 3 + this.mastery);
+        const good = diff > 0 || (diff === 0 && (op === 'lv' || op === 'sh'));
+        if (good) { sfx.gateGood(gs.op === '?' ? '?' : op); this.float(SQUAD_X + 30, this.sy - 40, label || `+${diff}`, '#7dff7a'); this.app.vibrate(18); }
         else { sfx.gateBad(); this.float(SQUAD_X + 30, this.sy - 40, label || `${diff}`, '#ff5a5a'); this.shake = 3; this.app.vibrate([30, 40, 30]); }
         if (good) this.addFx('star', SQUAD_X, this.sy - 12, 1); else this.addFx('bad', SQUAD_X, this.sy - 10, 0.5);
       }
@@ -551,14 +571,13 @@ export class Game {
       if (e.dead) { e.deathT += dt; e.x -= ds; continue; }
       if (e.burn) { e.burn.t -= dt; this.damageEnemy(e, e.burn.dps * dt); if (e.burn.t <= 0) e.burn = null; else if (Math.random() < dt * 3) this.addFx('hit', e.x, e.y - 10 * e.scale, 0.35); if (e.dead) continue; }
       e.x -= ds * 0.5 + e.speed * dt;
+      if (e.lunge) {   // charge attack: dash toward the squad, then drift back
+        e.lunge.t += dt; const p = e.lunge.t / 0.7;
+        e.x = e.lunge.x0 - Math.sin(Math.min(1, p) * Math.PI) * e.lunge.dist; if (p >= 1) e.lunge = null;
+      }
       if (e.boss && e.x < W - 30 && !this.slam && this.state === 'play') {
         e.atkT -= dt;
-        if (e.atkT <= 0) {   // telegraphed slam on the half of the field the squad is standing in
-          const side = this.sy < LANE_MID ? 0 : 1;
-          this.slam = { side, t: 0, dur: e.mini ? 1.25 : 1.05, boss: e };
-          e.atkT = (e.mini ? 4.2 : 3.4) + Math.random() * 1.5; sfx.gateBad(); this.app.vibrate(10);
-          this.showHint('slam');
-        }
+        if (e.atkT <= 0) this.bossAttack(e);
       }
       if (e.x < 260) {
         const pull = Math.min(1, (260 - e.x) / 160) * (e.boss ? 14 : 26);
@@ -586,6 +605,30 @@ export class Game {
     this.enemies = this.enemies.filter(e => !e.dead || e.deathT < 0.6);
   }
 
+  // Big bosses alternate their signature move with the basic slam. All of them telegraph a half of the field.
+  bossAttack(e) {
+    const side = this.sy < LANE_MID ? 0 : 1;
+    const move = e.move && (e.moveN++ % 2 === 0) ? e.move : 'slam';
+    let dur = e.mini ? 1.25 : 1.05, label = '!', kind = 'slam';
+    if (move === 'double') { label = '!!'; this.slam = { side, t: 0, dur, boss: e, then: 1 - side, label }; }
+    else if (move === 'charge') { kind = 'charge'; label = 'CHARGE!'; dur = 1.15; sfx.charge(); this.slam = { side, t: 0, dur, boss: e, kind, label }; e.y = side === 0 ? (LANE_T + LANE_MID) / 2 + 10 : (LANE_MID + LANE_B) / 2 + 6; }
+    else if (move === 'teleport') {
+      this.addFx('bad', e.x, e.y - 20, 1.2);
+      e.x = Math.max(SQUAD_X + 120, e.x - 70); e.y = side === 0 ? (LANE_MID + LANE_B) / 2 + 6 : (LANE_T + LANE_MID) / 2 + 10;
+      this.addFx('bad', e.x, e.y - 20, 1.2); sfx.teleport();
+      label = 'BLINK!'; this.slam = { side, t: 0, dur: 0.85, boss: e, label };
+    } else if (move === 'summon') {
+      const n = 4 + Math.min(4, Math.floor(this.diffL / 25)); const group = [];
+      for (let i = 0; i < n; i++) group.push({ kind: this.diffL >= 16 ? 'tough' : 'basic', x: LANE_T + 8 + (LANE_B - LANE_T - 14) * (i + 0.5) / n });
+      this.spawn({ type: 'enemies', wave: e.wave, group });
+      for (const m of this.enemies.slice(-n)) m.x = e.x - 20 - Math.random() * 16;
+      this.float(e.x - 10, e.y - 60, 'SUMMONS!', '#ff9a5a'); sfx.summon();
+      e.atkT = 3.6 + Math.random(); return;
+    } else this.slam = { side, t: 0, dur, boss: e, label };
+    e.atkT = (e.mini ? 4.2 : 3.4) + Math.random() * 1.5 + (move === 'double' ? 1 : 0); sfx.gateBad(); this.app.vibrate(10);
+    this.showHint('slam');
+  }
+
   updateSlam(dt) {
     const sl = this.slam; if (!sl) return;
     if (sl.boss.dead || this.state !== 'play') { this.slam = null; return; }
@@ -598,7 +641,8 @@ export class Game {
         const hit = Math.max(3, Math.ceil(this.count * (sl.boss.mini ? 0.12 : 0.2)) + Math.floor(this.diffL / 10));
         this.loseMen(hit, SQUAD_X + 24, this.sy - 40); this.app.vibrate(80);
       } else { this.run.dodges++; this.float(SQUAD_X + 30, this.sy - 40, 'DODGED!', '#9dd8ff'); }
-      this.slam = null;
+      if (sl.kind === 'charge') sl.boss.lunge = { t: 0, x0: sl.boss.x, dist: Math.max(0, sl.boss.x - SQUAD_X - 50) };
+      this.slam = sl.then !== undefined ? { side: sl.then, t: 0, dur: 0.8, boss: sl.boss, label: '!' } : null;
     }
   }
 
@@ -618,7 +662,8 @@ export class Game {
   }
 
   addFx(k, x, y, scale = 1) {
-    if (this.fx.length > 140 && (k === 'hit' || k === 'puff')) return;
+    if ((k === 'hit' || k === 'puff') && (this.fx.length > (this.lite ? 50 : 140) || (this.lite && Math.random() < 0.5))) return;
+    if (this.lite && this.fx.length > 90) return;
     const m = this.A.manifest.fx[k]; if (!m.total) { m.total = m.durs.reduce((a, b) => a + b, 0) / 1000; }
     this.fx.push({ k, x, y, scale, t: 0 });
   }
@@ -705,7 +750,7 @@ export class Game {
     const list = [];
     for (const o of this.objects) list.push([o.y, 0, o]);
     for (const e of this.enemies) list.push([e.y, 1, e]);
-    const n = Math.min(this.count, MAX_DRAWN);
+    const n = Math.min(this.count, this.lite ? 45 : MAX_DRAWN);
     this.layoutSquad(n);
     this.slots.forEach((s, i) => list.push([s.y, 2, i]));
     list.sort((a, b) => a[0] - b[0]);
@@ -752,15 +797,26 @@ export class Game {
     ctx.fillStyle = '#ff6060'; ctx.fillRect(x0, sl.side === 0 ? y0 : y1 - 3, Math.round((x1 - x0) * p), 3);
     const my = Math.round((y0 + y1) / 2) - 10;
     ctx.fillStyle = '#2a0a0e'; ctx.fillRect(SQUAD_X + 40, my - 2, 20, 22); ctx.fillStyle = '#ffd34d'; ctx.fillRect(SQUAD_X + 41, my - 1, 18, 20);
-    drawText(ctx, '!', SQUAD_X + 50, my + 2, { align: 'center', scale: 2, color: '#2a0a0e', outline: null });
+    const lb = sl.label || '!';
+    if (lb.length <= 2) drawText(ctx, lb, SQUAD_X + 50, my + 2, { align: 'center', scale: 2, color: '#2a0a0e', outline: null });
+    else { ctx.fillStyle = '#2a0a0e'; ctx.fillRect(SQUAD_X + 40, my - 2, lb.length * 12 + 6, 22); ctx.fillStyle = '#ffd34d'; ctx.fillRect(SQUAD_X + 41, my - 1, lb.length * 12 + 4, 20);
+      drawText(ctx, lb, SQUAD_X + 43, my + 2, { scale: 2, color: '#2a0a0e', outline: null }); }
   }
   drawHint(ctx) {
     const h = this.hint; const a = Math.min(1, h.t * 4, (h.dur - h.t) * 3);
     ctx.globalAlpha = Math.max(0, a);
-    const tw = h.text.length * 6 + 16, x = Math.round(W / 2 - tw / 2), y = 92;
-    hudChip(ctx, x, y, tw, 18);
-    drawText(ctx, h.text, W / 2, y + 6, { align: 'center', color: INK, outline: null });
-    ctx.fillStyle = PAL.accent; ctx.fillRect(x + 3, y + 3, 2, 12);
+    if (this.bigText) {   // large text: two lines at double size
+      const lines = h.lines || (h.lines = wrapText(h.text, 26)); const tw = Math.max(...lines.map(l => l.length)) * 12 + 20;
+      const x = Math.round(W / 2 - tw / 2), y = 80, hh = lines.length * 18 + 8;
+      hudChip(ctx, x, y, tw, hh);
+      lines.forEach((l, k) => drawText(ctx, l, W / 2, y + 6 + k * 18, { align: 'center', scale: 2, color: INK, outline: null }));
+      ctx.fillStyle = PAL.accent; ctx.fillRect(x + 3, y + 3, 2, hh - 6);
+    } else {
+      const tw = h.text.length * 6 + 16, x = Math.round(W / 2 - tw / 2), y = 92;
+      hudChip(ctx, x, y, tw, 18);
+      drawText(ctx, h.text, W / 2, y + 6, { align: 'center', color: INK, outline: null });
+      ctx.fillStyle = PAL.accent; ctx.fillRect(x + 3, y + 3, 2, 12);
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -1041,7 +1097,9 @@ export class Game {
       const b = this.banner; const p = b.t / b.dur;
       ctx.globalAlpha = Math.max(0, p < 0.15 ? p / 0.15 : p > 0.8 ? (1 - p) / 0.2 : 1);
       const cx = W / 2 + 24;
-      if (b.sub) { const sw = b.sub.length * 6 + 16; hudChip(ctx, Math.round(cx - sw / 2), 64, sw, 16); drawText(ctx, b.sub, cx, 69, { align: 'center', color: INK, outline: null }); }
+      const big = this.bigText && b.sub && b.sub.length * 12 + 24 < W;
+      if (b.sub && big) { const sw = b.sub.length * 12 + 16; hudChip(ctx, Math.round(cx - sw / 2), 64, sw, 22); drawText(ctx, b.sub, cx, 68, { align: 'center', scale: 2, color: INK, outline: null }); }
+      else if (b.sub) { const sw = b.sub.length * 6 + 16; hudChip(ctx, Math.round(cx - sw / 2), 64, sw, 16); drawText(ctx, b.sub, cx, 69, { align: 'center', color: INK, outline: null }); }
       ribbon(ctx, b.text, cx, 44, 2);
       ctx.globalAlpha = 1;
     }

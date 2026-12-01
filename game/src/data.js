@@ -33,6 +33,15 @@ export const FACTIONS = {
   us:   { name: 'THE REALM', short: 'US',   blurb: 'HUMANS DEFEND THE LAND', foes: 'monsters', heroes: ['archer', 'lancer', 'wizard', 'priest', 'swordsman'] },
   them: { name: 'THE HORDE', short: 'THEM', blurb: 'MONSTERS RAID THE LAND', foes: 'humans',   heroes: ['orc', 'bonearcher', 'imp', 'necro', 'rider'] },
 };
+// optional map curses: story levels only, each adds to the coin reward
+export const CURSES = [
+  { id: 'tough', name: 'IRON HIDES', desc: 'FOES +30% HEALTH', bonus: 0.3 },
+  { id: 'nocrates', name: 'EMPTY ROADS', desc: 'NO SUPPLY CRATES', bonus: 0.25 },
+  { id: 'half', name: 'THIN RANKS', desc: 'START WITH HALF TROOPS', bonus: 0.2 },
+];
+export function curseBonus(cs) { return CURSES.reduce((a, c) => a + (cs && cs[c.id] ? c.bonus : 0), 0); }
+// gate perks: how each trait plays with gates (shown on hero cards)
+export const GATE_PERKS = { crit: 'CRIT GATES', pierce: 'SHOOT THRU', splash: 'BOTH DOORS', bless: 'GATE SHIELD', knock: 'BASH BAD', burn: 'DOORS BURN', leech: 'HALF LOSSES' };
 // trait: crit | pierce | splash | bless | knock | burn | leech. Names/descriptions kept short to fit hero cards.
 export const HEROES = {
   archer:     { faction: 'us',   name: 'ARCHER',      unit: 'ARCHERS',   sheet: 'archer',          atk: 'atk1', proj: 'arrow',    rate: 2.6, dmg: 1.0,  speed: 240, unlock: 0,
@@ -79,16 +88,17 @@ export const BOSS_ROSTERS = {
   monsters: {
     mini: [{ sheet: 'orc_rider', name: 'BOAR CHIEF' }, { sheet: 'greatsword_skeleton', name: 'GRAVE BLADE' }, { sheet: 'armored_skeleton', name: 'BONE WARDEN' },
            { sheet: 'werebear', name: 'URSA' }, { sheet: 'elite_orc', name: 'RED REAVER', tint: 'red' }, { sheet: 'slime', name: 'THE OOZE' }],
-    boss: [{ sheet: 'evil_wizard', name: 'MALGRATH', scale: 1.1 }, { sheet: 'evil_wizard3', name: 'THE HOLLOW', scale: 1.1 },
-           { sheet: 'evil_wizard2', name: 'ARCHLICH', scale: 0.6 }, { sheet: 'werewolf', name: 'FENRIC', scale: 2.4, tint: 'dark' },
-           { sheet: 'dark_ghost', name: 'VOID TYRANT', scale: 1.05 }],
+    // move: each big boss alternates its signature attack with the basic slam
+    boss: [{ sheet: 'evil_wizard', name: 'MALGRATH', scale: 1.1, move: 'double' }, { sheet: 'evil_wizard3', name: 'THE HOLLOW', scale: 1.1, move: 'summon' },
+           { sheet: 'evil_wizard2', name: 'ARCHLICH', scale: 0.6, move: 'teleport' }, { sheet: 'werewolf', name: 'FENRIC', scale: 2.4, tint: 'dark', move: 'charge' },
+           { sheet: 'dark_ghost', name: 'VOID TYRANT', scale: 1.05, move: 'teleport' }],
   },
   humans: {
     mini: [{ sheet: 'knight_templar', name: 'TEMPLAR' }, { sheet: 'knight', name: 'SIR GARETH' }, { sheet: 'armored_axeman', name: 'HEADSMAN' },
            { sheet: 'priest', name: 'HIGH PRIEST' }, { sheet: 'wizard', name: 'COURT MAGE' }, { sheet: 'swordsman', name: 'BLADEMASTER' }],
-    boss: [{ sheet: 'king', name: 'THE KING', scale: 1.1 }, { sheet: 'hero_knight', name: 'SIR ALDRIC', scale: 1.15 },
-           { sheet: 'huntress', name: 'THE HUNTRESS', scale: 1.1 }, { sheet: 'warrior', name: 'IRON CAPTAIN', scale: 1.1 },
-           { sheet: 'huntress2', name: 'WILD ARCHER', scale: 1.5 }],
+    boss: [{ sheet: 'king', name: 'THE KING', scale: 1.1, move: 'summon' }, { sheet: 'hero_knight', name: 'SIR ALDRIC', scale: 1.15, move: 'charge' },
+           { sheet: 'huntress', name: 'THE HUNTRESS', scale: 1.1, move: 'double' }, { sheet: 'warrior', name: 'IRON CAPTAIN', scale: 1.1, move: 'charge' },
+           { sheet: 'huntress2', name: 'WILD ARCHER', scale: 1.5, move: 'double' }],
   },
 };
 // enemy strength curve: quadratic early, flattening after level 40 so the mid-game is a slope, not a wall

@@ -30,12 +30,3 @@ export function storyDue(save) {
 }
 
 // word-wrap for the 6px pixel font
-export function wrapText(text, maxChars) {
-  const out = []; let line = '';
-  for (const w of text.toUpperCase().split(/\s+/)) {
-    if (!w) continue;
-    if ((line + ' ' + w).trim().length > maxChars) { out.push(line); line = w; } else line = (line + ' ' + w).trim();
-  }
-  if (line) out.push(line);
-  return out;
-}

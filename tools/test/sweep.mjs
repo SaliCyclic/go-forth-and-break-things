@@ -44,3 +44,6 @@ for (const [w, h] of [[1024, 768], [2400, 1080], [800, 600]]) { await pg.setView
 const err2 = await pg.evaluate(() => window.__ipp.error);
 console.log(out.join('\n')); console.log('page errors:', errs.length ? errs.join(' | ') : 'none', ' late error:', err2 || 'none');
 await b.close(); srv.close();
+// non-zero exit when anything went wrong, so CI can stop a broken build
+const bad = errs.length > 0 || !!err2 || out.some(l => l.startsWith('ERROR'));
+process.exit(bad ? 1 : 0);
