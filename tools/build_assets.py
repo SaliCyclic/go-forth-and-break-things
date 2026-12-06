@@ -272,6 +272,8 @@ for key, (d, files) in BIG.items():
 # ---------- story-mode world maps (PONETI, Pixel Map Creator) ----------
 import build_map
 build_map.build(ROOT, A, manifest, save)
+import build_sfx
+build_sfx.build(ROOT, A, manifest)
 
 
 with open(os.path.join(A, 'manifest.json'), 'w') as f: json.dump(manifest, f, indent=1)

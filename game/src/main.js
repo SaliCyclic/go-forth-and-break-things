@@ -4,7 +4,7 @@ import { Game, groundTexture } from './game.js';
 import { STORY, storyDue } from './story.js';
 import { campBackdrop, campProps, campFlame, campPot, campSpit, CAMP_FIRE } from './camp.js';
 import { drawText, textWidth, wrapText } from './font.js';
-import { initAudio, sfx, setSfx, setMusic, playMusic, setMusicChapter } from './audio.js';
+import { initAudio, sfx, setSfx, setMusic, playMusic, setMusicChapter, loadSamples, setLoop, setHidden } from './audio.js';
 import { UI, INK, INK_SOFT, PAL, setTheme, panel, smallTile, Button, ribbon, drawStar, drawTent, shortNum, hudChip } from './ui.js';
 
 const params = new URLSearchParams(location.search);
@@ -22,6 +22,7 @@ const CREDITS = [
   { what: 'DARK THEME: DARK AGES UI', who: 'HYPNOBIUS', url: 'https://hypnobius.itch.io/dark-ages-ui' },
   { what: 'VOID TYRANT: GHOST PIXEL ANIMATION (DARK)', who: 'TOFFEECRAFT', url: 'https://toffeecraft.itch.io/ghost-pixel-animation-dark' },
   { what: 'STORY MAP: PIXEL MAP CREATOR', who: 'PONETI', url: 'https://poneti.itch.io/pixel-map-creator' },
+  { what: 'SOUND EFFECTS', who: 'ALKAKRAB', url: 'https://alkakrab.itch.io' },
   { what: 'SPIKE & FIRE TRAPS: ANIMATED TRAPS', who: 'STEALTHIX', lic: 'CC0', url: 'https://stealthix.itch.io/animated-traps' },
   { what: 'CODE, FONT, SOUND, MUSIC & CAMP SCENES', who: 'GO FORTH AND BREAK THINGS', lic: 'MIT', url: 'https://github.com/SaliCyclic/go-forth-and-break-things' },
 ];
@@ -52,6 +53,8 @@ function tintCanvas(img, mode) {
 }
 async function loadAssets(onProgress) {
   const manifest = BUNDLE ? BUNDLE.manifest : await (await fetch('assets/manifest.json')).json();
+  // sounds decode in the background once audio starts (first tap); missing ones fall back to generated sounds
+  if (manifest.sfx) loadSamples(manifest.sfx, src => (BUNDLE && BUNDLE.files[src]) || src);
   const jobs = []; let done = 0;
   const L = (src, set) => jobs.push(loadImg(src).then(i => { set(i); onProgress(++done / jobs.length); }));
   const A = { manifest, chars: {}, props: {}, fx: {}, traps: {}, icons: {}, biomes: [], tints: {} };
@@ -106,8 +109,17 @@ function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } c
 function loadSlot(n) {
   const s = readJSON(SLOT_KEY(n));
   if (!s || s.v !== 2) return null;
-  const base = newSave(s.faction || 'us');
-  return { ...base, ...s, camp: { ...emptyCamp(), ...(s.camp || {}) }, heroes: { ...base.heroes, ...(s.heroes || {}) }, stats: { ...(s.stats || {}) }, ach: { ...(s.ach || {}) }, daily: { ...(s.daily || {}) } };
+  const base = newSave(FACTIONS[s.faction] ? s.faction : 'us');
+  const sv = { ...base, ...s, camp: { ...emptyCamp(), ...(s.camp || {}) }, heroes: { ...base.heroes, ...(s.heroes || {}) }, stats: { ...(s.stats || {}) }, ach: { ...(s.ach || {}) }, daily: { ...(s.daily || {}) } };
+  // a damaged or hand-edited save must not break the game: clamp the numbers it relies on
+  const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : d);
+  sv.coins = num(sv.coins, 0, 1e12, 0); sv.unlocked = num(sv.unlocked, 1, 101, 1); sv.bestEndless = num(sv.bestEndless, 0, 1e6, 0);
+  for (const k in sv.camp) sv.camp[k] = num(sv.camp[k], 0, 99, 0);
+  if (!FACTIONS[sv.faction]) sv.faction = 'us';
+  if (!HEROES[sv.hero] || HEROES[sv.hero].faction !== sv.faction) sv.hero = FACTIONS[sv.faction].heroes[0];
+  for (const k of ['stars', 'sides', 'starReward', 'endlessTop', 'curses']) if (!sv[k] || typeof sv[k] !== 'object') sv[k] = {};
+  if (!sv.story || !Array.isArray(sv.story.seen)) sv.story = { seen: [] };
+  return sv;
 }
 
 // ---- save codes: copy a slot as text, paste it on another device ----
@@ -162,6 +174,7 @@ class App {
     this.ctx.imageSmoothingEnabled = false;
     migrateV1();
     this.settings = { sfx: true, music: true, theme: 'auto', vibe: true, calm: false, hints: {}, ...(readJSON(SETTINGS_KEY) || {}) };
+    if (!this.settings.hints || typeof this.settings.hints !== 'object') this.settings.hints = {};
     this.toasts = []; this.frameN = 0; this.debug = params.has('debug') ? { u: 0, d: 0, fps: 60 } : null;
     setSfx(this.settings.sfx); setMusic(this.settings.music);
     this.slot = 0; this.save = null;
@@ -208,6 +221,10 @@ class App {
       options: () => this.buildOptions(), records: () => this.buildRecords(), map: () => this.buildMap(),
     }[screen];
     if (b) b();
+    // background loops: a crackling fire around camp, the land's own sounds on the map
+    const atCamp = screen === 'camp' || screen === 'heroes' || screen === 'records';
+    setLoop('amb', atCamp ? 'campfire' : screen === 'map' ? (this.save && this.save.faction === 'them' ? 'night' : 'forest') : null);
+    if (!this.mapAnim) setLoop('walk', null);
     if (this.save && screen === 'map') setMusicChapter(Math.floor((Math.min(this.save.unlocked, MAX_LEVEL) - 1) / 20), this.save.faction === 'them');
     if ((screen === 'camp' || screen === 'map') && this.save && !this.input.bot && !this.mapAnim) {
       const due = storyDue(this.save); if (due !== undefined) this.showStory(due, true);
@@ -268,13 +285,13 @@ class App {
     const sv = this.save; sv.starReward = sv.starReward || {};
     for (let r = 0; r < 5; r++) if (!sv.starReward[r] && this.chapterStars(r) >= 60) {
       const c = 1000 * (r + 1); sv.starReward[r] = 1; sv.coins += c;
-      this.toasts.push({ text: `CHAPTER ${r + 1}: ALL 60 STARS!`, sub: `+${c} COINS`, t: 0 }); sfx.win();
+      this.toasts.push({ text: `CHAPTER ${r + 1}: ALL 60 STARS!`, sub: `+${c} COINS`, t: 0 }); sfx.coins();
     }
     this.persist();
   }
   finishMapAnim() {
     const a = this.mapAnim; if (!a) return;
-    this.mapAnim = null; this.mapSel = a.to; this.centerMap(a.to); this.mapButtons();
+    this.mapAnim = null; this.mapSel = a.to; this.centerMap(a.to); this.mapButtons(); setLoop('walk', null);
     const due = storyDue(this.save); if (due !== undefined) this.showStory(due, true);
   }
   updateMap(dt) {
@@ -286,10 +303,11 @@ class App {
       const [x0, y0] = md.nodes[a.from], [x1, y1] = md.nodes[a.to];
       a.x = x0 + (x1 - x0) * p; a.y = y0 + (y1 - y0) * p; a.flip = x1 < x0;
       if (a.clear >= 0 && a.t < a.walk0) {   // stronghold crumbling: shake, flashes, dust
-        if (!a.boom) { a.boom = 1; sfx.bomb(); this.vibrate([60, 40, 90]); }
-        if (Math.random() < dt * 14) sfx.crate();
+        if (!a.boom) { a.boom = 1; sfx.crumble(); this.vibrate([60, 40, 90]); }
+        if (Math.random() < dt * 6) sfx.crate(true);
       }
-      if (a.t > a.walk0 && !a.stepped) { a.stepped = 1; sfx.pickup(); }
+      if (a.t > a.walk0 && !a.stepped) { a.stepped = 1; setLoop('walk', this.save.faction === 'them' ? 'march_loop' : 'walk_loop'); }
+      if (p >= 1 && a.stepped === 1) { a.stepped = 2; setLoop('walk', null); sfx.pickup(); }
       this.mapX = Math.max(0, Math.min(md.w - W, a.x - W / 2));
       if (a.t >= a.walk0 + walkT + 0.25) this.finishMapAnim();
       return;
@@ -304,7 +322,7 @@ class App {
   cycleHero() {
     const ids = FACTIONS[this.save.faction].heroes.filter(id => this.save.heroes[id] && this.save.heroes[id].u);
     if (ids.length < 2) { sfx.click(); return; }
-    this.save.hero = ids[(ids.indexOf(this.save.hero) + 1) % ids.length]; this.persist(); sfx.pickup();
+    this.save.hero = ids[(ids.indexOf(this.save.hero) + 1) % ids.length]; this.persist(); sfx.armor();
   }
   mapButtons() {
     if (this.mapCurses) return this.curseButtons();
@@ -353,13 +371,13 @@ class App {
   centerMap(L) { const md = this.mapData(); this.mapX = Math.max(0, Math.min(md.w - W, md.nodes[L][0] - W / 2)); }
   mapSelect(L, center) {
     this.mapSide = null; this.mapSel = Math.max(1, Math.min(MAX_LEVEL, L)); if (center) this.centerMap(this.mapSel);
-    sfx.click(); this.mapButtons();
+    sfx.nav(); this.mapButtons();
   }
   mapTap(rx, ry) {
     const md = this.mapData(); let best = 0, bd = 14 * 14;
     const sides = md.sides || [];
     for (let i = 0; i < sides.length; i++) {
-      const [sx, sy] = sides[i]; if ((sx - this.mapX - rx) ** 2 + (sy - 6 - ry) ** 2 < 12 * 12) { this.mapSide = i; sfx.click(); this.mapButtons(); return; }
+      const [sx, sy] = sides[i]; if ((sx - this.mapX - rx) ** 2 + (sy - 6 - ry) ** 2 < 12 * 12) { this.mapSide = i; sfx.nav(); this.mapButtons(); return; }
     }
     this.mapSide = null;
     for (let L = 1; L <= MAX_LEVEL; L++) { const [nx, ny] = md.nodes[L]; const d = (nx - this.mapX - rx) ** 2 + (ny - ry) ** 2; if (d < bd) { bd = d; best = L; } }
@@ -470,7 +488,7 @@ class App {
     const big = !!this.settings.bigText;
     const lines = wrapText(STORY[this.save.faction][i].text, big ? 24 : 44), per = big ? 5 : 9;
     const pages = []; for (let k = 0; k < lines.length; k += per) pages.push(lines.slice(k, k + per));
-    this.story = { i, pages, page: 0, big, mark: markSeen }; sfx.sting();
+    this.story = { i, pages, page: 0, big, mark: markSeen }; sfx.sting(this.save && this.save.faction === 'them');
     this.storyPrev = this.buttons; this.storyButtons();
   }
   storyButtons() {   // large text splits a card into pages
@@ -482,7 +500,7 @@ class App {
   }
   closeStory() {
     const s = this.story; this.story = null;
-    if (s && s.mark) { const sv = this.save; sv.story = sv.story || { seen: [] }; if (!sv.story.seen.includes(s.i)) sv.story.seen.push(s.i); this.persist(); }
+    if (s && s.mark) { const sv = this.save; sv.story = sv.story || {}; if (!Array.isArray(sv.story.seen)) sv.story.seen = []; if (!sv.story.seen.includes(s.i)) sv.story.seen.push(s.i); this.persist(); }
     this.go(this.screen);
   }
   drawStory(ctx) {
@@ -609,7 +627,7 @@ class App {
       b.push(new Button(x + 1, 166, 70, 18, max ? 'MASTERED' : `${st.u ? 'TRAIN' : 'UNLOCK'} ${shortNum(cost)}`, () => {
         if (max || this.save.coins < cost) { sfx.gateBad(); return; }
         this.save.coins -= cost; if (st.u) st.m++; else { st.u = true; this.save.hero = id; }
-        this.checkAch(); this.persist(); sfx.pickup(); this.go('heroes');
+        this.checkAch(); this.persist(); sfx.unlock(); this.go('heroes');
       }, { kind: 'tile', disabled: max || this.save.coins < cost, fill: PAL.coinFill, edgeC: PAL.coinEdge, ink: PAL.gold }));
     });
     b.push(new Button(4, H - 26, 76, 22, '< CAMP', () => this.go('camp')));
@@ -652,7 +670,7 @@ class App {
         } }));
       b.push(new Button(PX + 137, y, 47, 17, max ? 'MAX' : shortNum(cost), () => {
         if (max || this.save.coins < cost) { sfx.gateBad(); this.campSel = k; this.go('camp'); return; }
-        this.save.coins -= cost; this.save.camp[k]++; this.campSel = k; this.checkAch(); this.persist(); sfx.pickup(); this.campFlash = { k, t: this.t };
+        this.save.coins -= cost; this.save.camp[k]++; this.campSel = k; this.checkAch(); this.persist(); sfx.build(); this.campFlash = { k, t: this.t };
         if (!this.settings.hints.camp) { this.settings.hints.camp = 1; this.persistSettings(); }
         this.go('camp');
       }, { kind: 'tile', disabled: max || this.save.coins < cost, fill: PAL.coinFill, edgeC: PAL.coinEdge, ink: PAL.gold }));
@@ -679,7 +697,7 @@ class App {
   startGame(opts) {
     if (this.save && this.save.mapWalk && !this.save.mapWalk.clear) this.save.mapWalk = null;
     if (opts.daily === true) { const d = dailyInfo(); opts = { level: Math.max(3, Math.min(this.save.unlocked, MAX_LEVEL)), daily: d }; }
-    initAudio();
+    initAudio(); setLoop('amb', null); setLoop('walk', null);
     this.applyTheme();
     this.save.runs = (this.save.runs || 0) + 1;
     this.game = new Game(this, opts); this.screen = 'game'; this.overlay = null; this.lastOpts = opts;
@@ -740,6 +758,7 @@ class App {
   showResults() {
     if (this.screen !== 'game') return;
     this.overlay = 'results'; const r = this.result; const cx = DW / 2;
+    if (r.won && (r.coins > 0 || r.dailyBonus)) sfx.coins();
     const b = [];
     if (r.endless) b.push(new Button(cx - 112, 168, 104, 22, 'AGAIN', () => this.startGame({ endless: true }), { style: 'go' }));
     else if (r.side) b.push(new Button(cx - 112, 168, 104, 22, r.won ? 'MAP >' : 'RETRY', () => r.won ? this.go('map') : this.startGame(this.lastOpts), { style: 'go' }));
@@ -803,7 +822,7 @@ class App {
       this.pressBtn = null; this.drag = null; this.mapDrag = null;
     };
     c.addEventListener('wheel', e => {
-      if (this.screen !== 'map' || this.story) return; e.preventDefault();
+      if (this.screen !== 'map' || this.story || this.mapCurses || this.mapAnim) return; e.preventDefault();
       const md = this.mapData(); if (md) this.mapX = Math.max(0, Math.min(md.w - W, this.mapX + (e.deltaY + e.deltaX) * 0.5));
     }, { passive: false });
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', () => { this.pressBtn = null; this.drag = null; });
@@ -822,7 +841,7 @@ class App {
     addEventListener('keydown', e => key(e, true)); addEventListener('keyup', e => key(e, false));
     if (!params.has('bot')) {
       addEventListener('blur', () => { this.input.up = this.input.down = false; this.pause(); });
-      document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); setHidden(document.hidden); });
     }
   }
 

@@ -271,7 +271,7 @@ export class Game {
       if (gs.op === '+') gs.val++;
       else if (gs.op === '-') { gs.val--; if (gs.val <= 0) { gs.op = '+'; gs.val = 1; } }
       else if (gs.op === 'x') { if (gs.val >= 4) { gs.acc = 0; break; } gs.val++; }
-      else if (gs.op === '/') { gs.op = 'x'; gs.val = 2; }   // a broken divider flips into a multiplier
+      else if (gs.op === '/') { gs.op = 'x'; gs.val = 2; sfx.flip(); }   // a broken divider flips into a multiplier
       else if (gs.op === 'sh') gs.val += 2;
       else if (gs.op === 'pct') { gs.val -= 5; if (gs.val <= 0) { gs.op = '+'; gs.val = 1; } }
       g.flash[i] = 0.12; g.bump[i] = 0.2; sfx.gateTick();
@@ -370,7 +370,7 @@ export class Game {
       for (const o of this.objects) {
         if (o.dead) continue;
         if (Math.abs(s.y - o.y) < o.w / 2 && s.x > o.x - 10 && s.x < o.x + 14) {
-          this.damageObject(o, s.dmg); alive = false; this.addFx('hit', s.x, s.y - 10, 0.5); break;
+          this.damageObject(o, s.dmg); alive = false; this.addFx('hit', s.x, s.y - 10, 0.5); if (!o.dead) sfx.objHit(o.barricade); break;
         }
       }
       if (alive) for (const e of this.enemies) {
@@ -398,7 +398,7 @@ export class Game {
   }
 
   damageEnemy(e, d, byShot) {
-    e.hp -= d; e.hit = 0.1; if (byShot) sfx.hit();
+    e.hp -= d; e.hit = 0.1; if (byShot) sfx.hit(this.hero.proj);
     if (e.boss && byShot && this.t - (this.lastBuzz || 0) > 0.3) { this.lastBuzz = this.t; this.app.vibrate(12); }
     if (e.hp <= 0 && !e.dead) {
       if (this.hero.trait === 'bless' && Math.random() < 0.08 + 0.01 * this.mastery) this.shield = Math.min(60, this.shield + 1);
@@ -410,7 +410,7 @@ export class Game {
       sfx.die();
       if (e.boss) {
         this.shake = 6; this.flash = 0.6; this.coinFloat(e.x, e.y - 40, `+${e.coin}`);
-        this.hitstop = e.mini ? 0.22 : 0.4; this.slam = null; this.run.bosses++; this.app.vibrate(e.mini ? [40, 30, 60] : [60, 40, 90]);
+        this.hitstop = e.mini ? 0.22 : 0.4; this.slam = null; this.run.bosses++; sfx.bossDie(); this.app.vibrate(e.mini ? [40, 30, 60] : [60, 40, 90]);
       }
       if (e.final && !this.endless && this.state === 'play') this.levelClear(e);
     }
@@ -419,7 +419,7 @@ export class Game {
   damageObject(o, d) {
     o.hp -= d * this.siegeMul; o.hit = 0.08;
     if (o.hp <= 0 && !o.dead) {
-      o.dead = true; sfx.crate(); this.shake = 2; if (!o.barricade) this.run.crates++;
+      o.dead = true; sfx.crate(o.barricade); this.shake = 2; if (!o.barricade) this.run.crates++;
       this.addFx('shatter', o.x, o.y + 2, 1); this.addFx('boom', o.x, o.y - 4, 0.5);
       this.grant(o.item, o.x, o.y - 36);
     }
@@ -429,16 +429,16 @@ export class Game {
     if (it.kind === 'weapon') {
       if (this.weapon === it.id) { this.wlv = Math.min(5, this.wlv + 1); this.float(x, y, `${WEAPONS[it.id].name} LV${this.wlv}`, '#ffd34d'); }
       else { this.weapon = it.id; this.wlv = 1; this.float(x, y, WEAPONS[it.id].name, '#ffd34d'); }
-      this.addFx('levelup', SQUAD_X, this.sy + 4, 1); sfx.pickup();
+      this.addFx('levelup', SQUAD_X, this.sy + 4, 1); sfx.weapon();
     } else if (it.kind === 'men') {
       this.setCount(this.count + it.val); this.float(x, y, `+${it.val} ${this.hero.unit}`, '#7dff7a'); sfx.gateGood();
     } else if (it.kind === 'upgrade') {
       if (it.id === 'rate') this.rateMul *= 1.15; else if (it.id === 'dmg') this.dmgMul *= 1.2;
       else if (it.id === 'shield') this.shield = Math.min(30, this.shield + 8);
       else if (it.id === 'bomb') this.bomb();
-      this.float(x, y, UPGRADES[it.id].name, '#8fe3ff'); sfx.pickup();
+      this.float(x, y, UPGRADES[it.id].name, '#8fe3ff'); if (it.id === 'shield') sfx.armor(); else if (it.id !== 'bomb') sfx.pickup();
     } else if (it.kind === 'coins') {
-      this.coinFloat(x, y, `+${this.addCoins(it.val)}`);
+      this.coinFloat(x, y, `+${this.addCoins(it.val)}`); sfx.coin();
     }
   }
 
@@ -474,7 +474,7 @@ export class Game {
     else if (c.id === 'gate') this.gateBonus += 3;
     else if (c.id === 'pierce') this.pierceBonus++;
     else if (c.id === 'greed') this.coinMul *= 1.5;
-    this.draft = null; this.state = 'play'; sfx.pickup();
+    this.draft = null; this.state = 'play'; sfx.boon();
     this.addFx('levelup', SQUAD_X, this.sy + 4, 1);
   }
 
@@ -530,7 +530,7 @@ export class Game {
           o.dead = true;
           const loss = Math.max(1, Math.ceil(3 + (o.hp / o.maxHp) * (4 + this.diffL * 0.15)));
           this.loseMen(loss, o.x + 20, o.y - 30);
-          this.addFx('boom', o.x, o.y + 2, 1); sfx.crate(); this.shake = 4;
+          this.addFx('boom', o.x, o.y + 2, 1); sfx.crate(o.barricade); this.shake = 4;
         }
       }
     }
@@ -551,7 +551,7 @@ export class Game {
   }
 
   loseMen(n, x, y, quiet) {
-    if (this.shield > 0) { const s = Math.min(this.shield, n); this.shield -= s; n -= s; if (!this.fx.some(f => f.k === 'shield')) this.addFx('shield', SQUAD_X, this.sy + 6, 1); if (n <= 0) return; }
+    if (this.shield > 0) { const s = Math.min(this.shield, n); this.shield -= s; n -= s; sfx.parry(); if (!this.fx.some(f => f.k === 'shield')) this.addFx('shield', SQUAD_X, this.sy + 6, 1); if (n <= 0) return; }
     const before = this.count; this.count = Math.max(0, this.count - n);
     const lost = before - this.count;
     if (lost > 0) {
@@ -636,8 +636,8 @@ export class Game {
     if (sl.t >= sl.dur) {
       const y0 = sl.side === 0 ? LANE_T : LANE_MID, y1 = sl.side === 0 ? LANE_MID : LANE_B;
       for (let i = 0; i < 6; i++) this.addFx('smite', SQUAD_X - 10 + i * ((sl.boss.x - SQUAD_X) / 6), y0 + 8 + Math.random() * (y1 - y0 - 8), 0.8);
-      sfx.bomb(); this.shake = 7; this.run.slams++;
-      if ((this.sy < LANE_MID ? 0 : 1) === sl.side) {
+      this.shake = 7; this.run.slams++; const onUs = (this.sy < LANE_MID ? 0 : 1) === sl.side; sfx.slam(onUs);
+      if (onUs) {
         const hit = Math.max(3, Math.ceil(this.count * (sl.boss.mini ? 0.12 : 0.2)) + Math.floor(this.diffL / 10));
         this.loseMen(hit, SQUAD_X + 24, this.sy - 40); this.app.vibrate(80);
       } else { this.run.dodges++; this.float(SQUAD_X + 30, this.sy - 40, 'DODGED!', '#9dd8ff'); }
@@ -652,7 +652,7 @@ export class Game {
     if (seen[key] || this.hint || this.app.input.bot) return;
     const T = { shoot: 'SHOOT A DOOR TO POWER IT UP', door: 'DRAG UP/DOWN: WALK THROUGH ONE DOOR', crate: 'SHOOT CRATES FOR WEAPONS & TROOPS', slam: 'BOSS SLAM! MOVE OUT OF THE RED ZONE' };
     seen[key] = 1; this.app.persistSettings();
-    this.hint = { key, text: T[key], t: 0, dur: 3.2 };
+    this.hint = { key, text: T[key], t: 0, dur: 3.2 }; sfx.talk(this.app.save && this.app.save.faction === 'them');
   }
   updateHints() {
     if (this.hint) return;
@@ -1037,9 +1037,6 @@ export class Game {
     } else if (s.kind === 'blood') {
       ctx.fillStyle = 'rgba(120,10,30,0.5)'; ctx.fillRect(x - 5, y - 2, 5, 4);
       ctx.fillStyle = '#b0182e'; ctx.fillRect(x - 2, y - 3, 5, 6); ctx.fillStyle = '#ff5a6e'; ctx.fillRect(x, y - 2, 2, 2);
-    } else if (s.kind === 'lance') {
-      ctx.fillStyle = 'rgba(120,220,255,0.4)'; ctx.fillRect(x - 8, y - 2, 14, 4);
-      ctx.fillStyle = '#bff4ff'; ctx.fillRect(x - 9, y - 1, 16, 2); ctx.fillStyle = '#fff'; ctx.fillRect(x - 9, y, 16, 1);
     } else if (s.kind === 'fire') {
       ctx.fillStyle = 'rgba(255,120,20,0.5)'; ctx.fillRect(x - 4, y - 3, 7, 6);
       ctx.fillStyle = '#ffb23e'; ctx.fillRect(x - 2, y - 2, 4, 4); ctx.fillStyle = '#fff3b0'; ctx.fillRect(x - 1, y - 1, 2, 2);

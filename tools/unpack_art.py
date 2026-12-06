@@ -74,7 +74,6 @@ if f:
     un7z(f, os.path.join(ART, 'raw4', 'more2'))
     for z in glob.glob(os.path.join(ART, 'raw4', 'more2', 'More 2', '*.zip')):
         unzip(z, os.path.join(ART, 'raw4', 'more2', 'x', os.path.basename(z)[:-4]))
-print('done -> now run: python3 tools/build_assets.py', ART, 'game')
 
 # Pixel Map Creator (PONETI) -> art/rawmap/PixelMapCreator  (story-mode world map)
 f = find(r'PixelMapCreator\.zip$')
@@ -83,3 +82,9 @@ if f: unzip(f, os.path.join(ART, 'rawmap', 'PixelMapCreator'))
 # Ghost Pixel Animation - Dark (ToffeeCraft) -> art/rawghost/DarkGhostPaid  (Void Tyrant boss)
 f = find(r'DarkGhostPaid\.zip$')
 if f: unzip(f, os.path.join(ART, 'rawghost'))
+
+# Sound effects (AlkaKrab, ogg folder) -> art/rawsfx/ogg  (shots, hits, crates, coins, UI, ambience)
+f = find(r'(^|-)ogg\.zip$')
+if f: unzip(f, os.path.join(ART, 'rawsfx'))
+
+print('done -> now run: python3 tools/build_assets.py', ART, 'game')

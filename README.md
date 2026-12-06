@@ -21,6 +21,7 @@ Available on Itch.io here: https://salicyclic.itch.io/go-forth-and-break-things
 - **Rogue-lite camp:**
   - You keep your coins on defeat.
   - 8 permanent upgrades, plus hero unlocks and mastery.
+- **Sound:** recorded sound effects plus camp and map ambience in the release builds; a copy built from this repo alone uses generated chiptune sounds instead. Music is generated.
 - **Options:** sound, music, theme, vibration, reduced flash/shake, large story and hint text, and a performance mode for older phones.
 - **Saves:** 3 save slots, with copyable save codes to move a save between devices (Export / Import on the save screen).
 
@@ -49,6 +50,9 @@ Python 3 with Pillow and NumPy is required. `.7z` files are read by `tools/un7z.
 - `sim.mjs`: runs levels with the autopilot.
 - `career.mjs`: plays, buys upgrades and retries to check progression pacing.
 - `shot.mjs`: takes screenshots.
+- `fuzz.mjs`: random taps, drags, keys and window resizes on every screen; reports errors and broken save values.
+- `corrupt.mjs`: loads damaged saves to check the game repairs them.
+- `sndtest.mjs`: lists which recorded sounds play during a short session.
 - `sweep.mjs`: visits every screen and plays every hero, the daily, both side quests and endless. Exits non-zero on any error; CI runs it before each release build.
 
 Install with `npm i playwright`.

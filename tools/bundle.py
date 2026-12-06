@@ -19,6 +19,7 @@ for root, _, files in os.walk(f'{G}/assets'):
     for f in files:
         p = os.path.join(root, f); rel = os.path.relpath(p, G).replace(os.sep, '/')
         if f.endswith('.png'): assets[rel] = 'data:image/png;base64,' + base64.b64encode(open(p, 'rb').read()).decode()
+        elif f.endswith('.ogg'): assets[rel] = 'data:audio/ogg;base64,' + base64.b64encode(open(p, 'rb').read()).decode()
 manifest = json.load(open(f'{G}/assets/manifest.json'))
 html = open(f'{G}/index.html').read()
 bundle = 'window.__BUNDLE = ' + json.dumps({'manifest': manifest, 'files': assets}) + ';\n'
