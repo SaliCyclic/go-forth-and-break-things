@@ -2,7 +2,12 @@
 """Bundle game/ into one self-contained HTML file (inlined JS + data-URI assets)."""
 import sys, os, re, json, base64
 G, OUT = sys.argv[1], sys.argv[2]
-order = ['font', 'audio', 'data', 'ui', 'game', 'camp', 'story', 'main']
+# dependency order: each module only uses names from modules listed before it (or at run time)
+order = ['font', 'audio', 'data', 'ui', 'game', 'camp', 'story', 'assets', 'save',
+         'screens/menus', 'screens/map', 'screens/heroes', 'screens/town', 'screens/play', 'screens/records', 'main']
+missing = sorted(set(os.path.relpath(os.path.join(r, f), f'{G}/src')[:-3].replace(os.sep, '/')
+                     for r, _, fs in os.walk(f'{G}/src') for f in fs if f.endswith('.js')) - set(order))
+if missing: raise SystemExit(f'modules not in bundle order: {missing}')
 js = []
 names = {}
 for m in order:

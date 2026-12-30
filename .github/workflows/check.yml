@@ -17,9 +17,10 @@ jobs:
       - name: Syntax-check game modules
         run: |
           mkdir -p /tmp/chk
-          for f in game/src/*.js tools/test/*.mjs; do
-            cp "$f" "/tmp/chk/$(basename "${f%.*}").mjs"
-            node --check "/tmp/chk/$(basename "${f%.*}").mjs" || { echo "::error file=$f::syntax error"; exit 1; }
+          for f in game/src/*.js game/src/screens/*.js tools/test/*.mjs; do
+            t="/tmp/chk/$(echo "${f%.*}" | tr '/' '_').mjs"
+            cp "$f" "$t"
+            node --check "$t" || { echo "::error file=$f::syntax error"; exit 1; }
           done
           echo "all modules parse"
       - name: Check build scripts compile

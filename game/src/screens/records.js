@@ -1,0 +1,55 @@
+// Records, achievements and endless top 5 (MIT). Methods mixed into App (see main.js).
+
+import { H, DW, FACTIONS, HEROES, ACHIEVEMENTS } from '../data.js';
+import { drawText } from '../font.js';
+import { INK, PAL, panel, ribbon, shortNum, Button, INK_SOFT } from '../ui.js';
+
+export const RecordsScreen = {
+  buildRecords() {
+    this.buttons = [new Button(4, H - 26, 76, 22, '< CAMP', () => { this.recHero = null; this.go('camp'); })];
+    const ids = FACTIONS[this.save.faction].heroes;
+    if (!this.recHero) this.buttons.push(new Button(DW - 110, H - 26, 106, 22, 'ENDLESS TOP 5', () => { this.recHero = this.save.hero; this.go('records'); }));
+    else {
+      const i = ids.indexOf(this.recHero);
+      this.buttons.push(new Button(DW - 110, H - 26, 106, 22, 'STATS', () => { this.recHero = null; this.go('records'); }));
+      this.buttons.push(new Button(60, 60, 30, 22, '<', () => { this.recHero = ids[(i + ids.length - 1) % ids.length]; this.go('records'); }));
+      this.buttons.push(new Button(DW - 90, 60, 30, 22, '>', () => { this.recHero = ids[(i + 1) % ids.length]; this.go('records'); }));
+    }
+  },
+  drawEndlessTop(ctx) {
+    const h = HEROES[this.recHero]; const list = (this.save.endlessTop && this.save.endlessTop[this.recHero]) || [];
+    ribbon(ctx, 'ENDLESS TOP 5', DW / 2, 4, 2);
+    panel(ctx, 50, 30, DW - 100, 158);
+    this.drawChar(ctx, h.sheet, 'idle', DW / 2 - 40, 80, { speed: 6 });
+    drawText(ctx, h.name, DW / 2 - 24, 66, { color: INK, outline: null });
+    const cols = [76, 112, 160, 210, 258];
+    ['#', 'WAVE', 'ARMY', 'BOONS', 'DATE'].forEach((t, k) => drawText(ctx, t, cols[k], 94, { color: PAL.accent, outline: null }));
+    if (!list.length) drawText(ctx, 'NO ENDLESS RUNS YET', DW / 2, 124, { align: 'center', color: INK_SOFT, outline: null });
+    list.forEach((e, k) => {
+      const y = 108 + k * 14; const d = new Date(e.d);
+      const row = [`${k + 1}`, `${e.w}`, shortNum(e.p), `${e.b}`, `${d.getDate()}/${d.getMonth() + 1}/${String(d.getFullYear()).slice(2)}`];
+      row.forEach((t, c) => drawText(ctx, t, cols[c], y, { color: k === 0 ? PAL.gold : INK, outline: null }));
+    });
+  },
+  drawRecords(ctx) {
+    if (this.recHero) return this.drawEndlessTop(ctx);
+    const sv = this.save; const st = sv.stats || {};
+    ribbon(ctx, 'RECORDS', DW / 2, 4, 2);
+    panel(ctx, 4, 28, 130, 160); panel(ctx, 138, 28, 242, 186);
+    const mins = Math.round((st.time || 0) / 60);
+    const rows = [['RUNS', sv.runs || 0], ['WINS', st.wins || 0], ['LOSSES', st.losses || 0], ['FOES SLAIN', st.kills || 0], ['BOSSES', st.bosses || 0],
+      ['GATES', st.gates || 0], ['CRATES', st.crates || 0], ['DODGES', st.dodges || 0], ['BEST ARMY', st.bestSquad || 0], ['BEST ENDLESS', sv.bestEndless || 0],
+      ['DAILY WINS', st.dailyWins || 0], ['COINS EARNED', st.coins || 0], ['PLAY TIME', mins >= 60 ? `${Math.floor(mins / 60)}H${mins % 60}M` : `${mins}M`]];
+    rows.forEach(([k, v], i) => { const y = 41 + i * 11;
+      drawText(ctx, k, 12, y, { color: INK_SOFT, outline: null }); drawText(ctx, shortNum(v), 126, y, { align: 'right', color: INK, outline: null }); });
+    const got = ACHIEVEMENTS.filter(a => sv.ach && sv.ach[a.id]).length;
+    drawText(ctx, `ACHIEVEMENTS ${got}/${ACHIEVEMENTS.length}`, 148, 36, { color: PAL.accent, outline: null });
+    ACHIEVEMENTS.forEach((a, i) => {
+      const y = 50 + i * 11; const done = sv.ach && sv.ach[a.id];
+      ctx.fillStyle = done ? PAL.good : PAL.off; ctx.fillRect(148, y, 7, 7);
+      if (done) { ctx.fillStyle = '#fff'; ctx.fillRect(150, y + 3, 1, 2); ctx.fillRect(151, y + 4, 1, 1); ctx.fillRect(152, y + 1, 1, 3); }
+      drawText(ctx, a.name, 160, y, { color: done ? INK : INK_SOFT, outline: null });
+      drawText(ctx, a.desc, 242, y, { color: INK_SOFT, outline: null });
+    });
+  },
+};
