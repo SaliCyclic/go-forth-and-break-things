@@ -3,7 +3,7 @@
 import { W, H, DW, MAX_LEVEL, dailyInfo, ACHIEVEMENTS, RUSH, EXP } from '../data.js';
 import { Game } from '../game.js';
 import { drawText } from '../font.js';
-import { initAudio, setLoop, sfx, setMusicChapter, playMusic } from '../audio.js';
+import { initAudio, setLoop, sfx, setMusicChapter, music } from '../audio.js';
 import { INK, PAL, panel, hudChip, ribbon, shortNum, drawStar, Button, INK_SOFT } from '../ui.js';
 import { params } from '../assets.js';
 
@@ -18,8 +18,9 @@ export const PlayFlow = {
     this.game = new Game(this, opts); this.screen = 'game'; this.overlay = null; this.lastOpts = opts;
     this.buttons = [];
     const lv = opts.exp ? opts.exp.L : opts.rush ? 60 : opts.level || 1;
-    setMusicChapter(opts.endless ? 0 : Math.min(4, Math.floor((lv - 1) / 20)), this.save.faction === 'them');
-    playMusic(opts.endless || opts.rush ? 1 : 0);
+    const ch = opts.endless ? 0 : Math.min(4, Math.floor((lv - 1) / 20));
+    setMusicChapter(ch, this.save.faction === 'them');
+    this.gameCue = opts.rush ? 'rush' : opts.endless ? 'endless' : 'ch' + ch; music(this.gameCue);
   },
 
   onDraft(game) {
@@ -77,7 +78,9 @@ export const PlayFlow = {
     this.persist();
     this.result = { won, rush, exp, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, endlessRank, stars: game.stars, kills: game.kills, waveReached: game.wave };
     if (window.__ippResults) window.__ippResults.push({ ...this.result, count: game.count, t: game.t, cards: game.cardsTaken });
-    setTimeout(() => this.showResults(), this.speed > 1 ? 50 : 1300);
+    music(won ? 'victory' : 'defeat'); this.gameCue = won ? 'victory' : 'defeat';
+    const g = this.game;   // only for this run: a quick restart must not get the last run's results over it
+    setTimeout(() => { if (this.game === g) this.showResults(); }, this.speed > 1 ? 50 : 1300);
   },
   showResults() {
     if (this.screen !== 'game') return;
@@ -98,7 +101,7 @@ export const PlayFlow = {
   },
   pause() {
     if (this.screen !== 'game' || this.overlay || !this.game || this.game.state !== 'play') return;
-    this.overlay = 'pause'; const cx = DW / 2;
+    this.overlay = 'pause'; this.game.banner = null; const cx = DW / 2;
     this.buttons = [
       new Button(cx - 60, 82, 120, 22, 'RESUME', () => { this.overlay = null; this.buttons = []; }, { style: 'go' }),
       new Button(cx - 60, 108, 120, 22, 'RESTART', () => this.startGame(this.lastOpts)),

@@ -77,6 +77,21 @@ function norm(ch) {
   return ' ';
 }
 export function textWidth(s, scale = 1) { return s.length ? (s.length * 6 - 1) * scale : 0; }
+// Layout audit (tools/test/textaudit.mjs): when TEXT_AUDIT.log is an array, every string drawn is recorded with
+// its box on the canvas and the colours behind it, so tests can find clipped, overlapping or hard-to-read text.
+export const TEXT_AUDIT = { log: null };
+if (typeof window !== 'undefined') window.__textAudit = TEXT_AUDIT;
+function textAudit(ctx, s, x, y, w, scale, color, outline) {
+  const t = ctx.getTransform(); const bx = Math.round(t.a * x + t.e), by = Math.round(t.d * y + t.f), bw = Math.round(w * t.a), bh = Math.round(7 * scale * t.d);
+  let bg = null;
+  try {   // the colours under the text before it is drawn: the darkest and lightest few
+    const cw = ctx.canvas.width, ch = ctx.canvas.height, x0 = Math.max(0, bx), y0 = Math.max(0, by), x1 = Math.min(cw, bx + bw), y1 = Math.min(ch, by + bh);
+    if (x1 > x0 && y1 > y0) { const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data; const lum = [];
+      for (let i = 0; i < d.length; i += 16) lum.push(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]);
+      lum.sort((a, b) => a - b); bg = [lum[Math.floor(lum.length * 0.1)], lum[Math.floor(lum.length * 0.5)], lum[Math.floor(lum.length * 0.9)]]; }
+  } catch (e) { /* tainted or offscreen */ }
+  TEXT_AUDIT.log.push({ alpha: ctx.globalAlpha, s, x: bx, y: by, w: bw, h: bh, color, outline, scale, bg, cw: ctx.canvas.width, ch: ctx.canvas.height, main: ctx.canvas === document.querySelector('canvas') });
+}
 // draw text; align: 'left'|'center'|'right'; outline color optional
 // Whole strings are rendered once (with outline/shadow) and cached: outlined text used to cost 9 draws per letter per frame.
 const TEXTS = new Map(), SEEN = new Set();
@@ -86,6 +101,7 @@ export function drawText(ctx, s, x, y, { color = '#fff', scale = 1, align = 'lef
   if (align === 'center') x -= Math.floor(w / 2); else if (align === 'right') x -= w;
   x = Math.round(x); y = Math.round(y);
   if (!s.length) return w;
+  if (TEXT_AUDIT.log) textAudit(ctx, s, x, y, w, scale, color, outline);
   const key = s + '|' + color + '|' + scale + '|' + outline + '|' + (shadow ? 1 : 0);
   let c = TEXTS.get(key);
   if (!c && !SEEN.has(key)) {   // first sighting: draw directly (counters that change every frame never get cached)

@@ -1,5 +1,5 @@
 // Saves: 3 slots + global settings, save codes, upgrades of old saves (MIT)
-import { FACTIONS, HEROES, CAMP } from './data.js';
+import { FACTIONS, HEROES, CAMP, EXP } from './data.js';
 
 // ---------------- saves: 3 slots + global settings ----------------
 // Save format version. v2: 1.x releases. v3 (2.0): new town buildings (guard, heavy, healer) in save.camp.
@@ -33,6 +33,16 @@ export function loadSlot(n) {
   if (!HEROES[sv.hero] || HEROES[sv.hero].faction !== sv.faction) sv.hero = FACTIONS[sv.faction].heroes[0];
   for (const k of ['stars', 'sides', 'starReward', 'endlessTop', 'curses']) if (!sv[k] || typeof sv[k] !== 'object') sv[k] = {};
   if (!sv.story || !Array.isArray(sv.story.seen)) sv.story = { seen: [] };
+  for (const k of ['rushTop', 'expTop']) if (!sv[k] || typeof sv[k] !== 'object') sv[k] = {};
+  // an expedition in progress must still make sense, or it is dropped (the player can start a new one)
+  const e = sv.exp;
+  if (e) {
+    const ok = Array.isArray(e.cols) && e.cols.length === EXP.cols && e.cols.every(c => Array.isArray(c) && c.length && c.every(n => n && EXP.kinds[n.kind] && Array.isArray(n.links)))
+      && Number.isInteger(e.col) && e.col >= -1 && e.col < EXP.cols && (e.col < 0 || (Number.isInteger(e.at) && e.cols[e.col][e.at]))
+      && HEROES[e.hero] && HEROES[e.hero].faction === sv.faction && (e.carry === null || (e.carry && Number.isFinite(e.carry.count) && e.carry.mix && Array.isArray(e.carry.cards)));
+    if (!ok) sv.exp = null;
+    else { e.gold = num(e.gold, 0, 1e6, 0); e.base = num(e.base, 3, 80, 3); if (e.carry) e.carry.count = num(e.carry.count, 1, 999, 10); }
+  }
   return sv;
 }
 

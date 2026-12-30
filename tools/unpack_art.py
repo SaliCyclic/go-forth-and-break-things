@@ -87,4 +87,8 @@ if f: unzip(f, os.path.join(ART, 'rawghost'))
 f = find(r'(^|-)ogg\.zip$')
 if f: unzip(f, os.path.join(ART, 'rawsfx'))
 
+# Music (Philip Zubarik, Chiptune Adventure Music Pack) -> art/rawmusic/MP3
+f = find(r'Chiptune_Adventure_Music_Pack.*\.zip$')
+if f: unzip(f, os.path.join(ART, 'rawmusic'))
+
 print('done -> now run: python3 tools/build_assets.py', ART, 'game')

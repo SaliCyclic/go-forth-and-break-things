@@ -1,5 +1,5 @@
 // Asset loading (images, sounds), URL flags, external links (MIT)
-import { loadSamples } from './audio.js';
+import { loadSamples, loadMusic } from './audio.js';
 
 export const params = new URLSearchParams(location.search);
 
@@ -32,6 +32,7 @@ export async function loadAssets(onProgress) {
   const manifest = BUNDLE ? BUNDLE.manifest : await (await fetch('assets/manifest.json')).json();
   // sounds decode in the background once audio starts (first tap); missing ones fall back to generated sounds
   if (manifest.sfx) loadSamples(manifest.sfx, src => (BUNDLE && BUNDLE.files[src]) || src);
+  if (manifest.music) loadMusic(manifest.music, src => (BUNDLE && BUNDLE.files[src]) || src);   // streamed when played
   const jobs = []; let done = 0;
   const L = (src, set) => jobs.push(loadImg(src).then(i => { set(i); onProgress(++done / jobs.length); }));
   const A = { manifest, chars: {}, props: {}, fx: {}, traps: {}, icons: {}, biomes: [], tints: {} };

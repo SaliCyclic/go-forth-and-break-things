@@ -12,11 +12,12 @@ export const RecordsScreen = {
     else {
       const i = ids.indexOf(this.recHero);
       this.buttons.push(new Button(DW - 80, H - 26, 76, 22, 'STATS', () => { this.recHero = null; this.go('records'); }));
-      this.buttons.push(new Button(60, 60, 30, 22, '<', () => { this.recHero = ids[(i + ids.length - 1) % ids.length]; this.go('records'); }));
-      this.buttons.push(new Button(DW - 90, 60, 30, 22, '>', () => { this.recHero = ids[(i + 1) % ids.length]; this.go('records'); }));
-      const modes = ['endless', 'rush', 'exp']; const lab = { endless: 'ENDLESS', rush: 'BOSS RUSH', exp: 'EXPEDITION' };
-      modes.forEach((m, k) => this.buttons.push(new Button(84 + k * 72, H - 26, 70, 22, lab[m], () => { this.recMode = m; this.go('records'); },
-        { style: (this.recMode || 'endless') === m ? 'go' : 'plain' })));
+      this.buttons.push(new Button(60, 64, 24, 20, '<', () => { this.recHero = ids[(i + ids.length - 1) % ids.length]; this.go('records'); }, { kind: 'tile' }));
+      this.buttons.push(new Button(DW - 84, 64, 24, 20, '>', () => { this.recHero = ids[(i + 1) % ids.length]; this.go('records'); }, { kind: 'tile' }));
+      // which mode's runs: tabs along the top of the panel
+      const modes = ['endless', 'rush', 'exp']; const lab = { endless: 'ENDLESS', rush: 'BOSS RUSH', exp: 'EXPEDITION' }; const cur = this.recMode || 'endless';
+      modes.forEach((m, k) => this.buttons.push(new Button(58 + k * 90, 36, 88, 18, lab[m], () => { this.recMode = m; this.go('records'); },
+        { kind: 'tile', fill: cur === m ? PAL.accent : PAL.fill, edgeC: PAL.edge, ink: cur === m ? '#fff4dc' : INK })));
     }
   },
   drawEndlessTop(ctx) {
@@ -24,8 +25,8 @@ export const RecordsScreen = {
     const h = HEROES[this.recHero]; const list = (this.save[key] && this.save[key][this.recHero]) || [];
     ribbon(ctx, { endless: 'ENDLESS TOP 5', rush: 'BOSS RUSH TOP 5', exp: 'EXPEDITION TOP 5' }[mode], DW / 2, 4, 2);
     panel(ctx, 50, 30, DW - 100, 158);
-    this.drawChar(ctx, h.sheet, 'idle', DW / 2 - 40, 80, { speed: 6 });
-    drawText(ctx, h.name, DW / 2 - 24, 66, { color: INK, outline: null });
+    this.drawChar(ctx, h.sheet, 'idle', DW / 2 - 40, 86, { speed: 6 });
+    drawText(ctx, h.name, DW / 2 - 24, 72, { color: INK, outline: null });
     const cols = [76, 112, 160, 210, 258];
     const head = { endless: ['#', 'WAVE', 'ARMY', 'BOONS', 'DATE'], rush: ['#', 'BOSSES', 'TIME', 'ARMY', 'DATE'], exp: ['#', 'STOPS', 'RESULT', 'ARMY', 'DATE'] }[mode];
     head.forEach((t, k) => drawText(ctx, t, cols[k], 94, { color: PAL.accent, outline: null }));
@@ -42,7 +43,7 @@ export const RecordsScreen = {
     if (this.recHero) return this.drawEndlessTop(ctx);
     const sv = this.save; const st = sv.stats || {};
     ribbon(ctx, 'RECORDS', DW / 2, 4, 2);
-    panel(ctx, 4, 28, 130, 160); panel(ctx, 138, 28, 242, 186);
+    panel(ctx, 4, 28, 130, 160); panel(ctx, 138, 28, 242, 162);
     const mins = Math.round((st.time || 0) / 60);
     const rows = [['RUNS', sv.runs || 0], ['WINS', st.wins || 0], ['LOSSES', st.losses || 0], ['FOES SLAIN', st.kills || 0], ['BOSSES', st.bosses || 0],
       ['GATES', st.gates || 0], ['CRATES', st.crates || 0], ['DODGES', st.dodges || 0], ['BEST ARMY', st.bestSquad || 0], ['BEST ENDLESS', sv.bestEndless || 0],
@@ -50,9 +51,9 @@ export const RecordsScreen = {
     rows.forEach(([k, v], i) => { const y = 41 + i * 11;
       drawText(ctx, k, 12, y, { color: INK_SOFT, outline: null }); drawText(ctx, shortNum(v), 126, y, { align: 'right', color: INK, outline: null }); });
     const got = ACHIEVEMENTS.filter(a => sv.ach && sv.ach[a.id]).length;
-    drawText(ctx, `ACHIEVEMENTS ${got}/${ACHIEVEMENTS.length}`, 148, 36, { color: PAL.accent, outline: null });
+    drawText(ctx, `ACHIEVEMENTS ${got}/${ACHIEVEMENTS.length}`, 148, 35, { color: PAL.accent, outline: null });
     ACHIEVEMENTS.forEach((a, i) => {
-      const y = 50 + i * 11; const done = sv.ach && sv.ach[a.id];
+      const y = 46 + i * 9; const done = sv.ach && sv.ach[a.id];
       ctx.fillStyle = done ? PAL.good : PAL.off; ctx.fillRect(148, y, 7, 7);
       if (done) { ctx.fillStyle = '#fff'; ctx.fillRect(150, y + 3, 1, 2); ctx.fillRect(151, y + 4, 1, 1); ctx.fillRect(152, y + 1, 1, 3); }
       drawText(ctx, a.name, 160, y, { color: done ? INK : INK_SOFT, outline: null });

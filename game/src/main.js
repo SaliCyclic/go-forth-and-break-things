@@ -5,7 +5,7 @@ import { groundTexture } from './game.js';
 import { storyDue } from './story.js';
 import { campBackdrop } from './camp.js';
 import { drawText } from './font.js';
-import { initAudio, setHidden, setLoop, setSfx, setMusic, sfx, setMusicChapter, playMusic } from './audio.js';
+import { initAudio, setHidden, setLoop, setSfx, setMusic, sfx, setMusicChapter, music } from './audio.js';
 import { UI, PAL, setTheme, panel, smallTile, ribbon, shortNum } from './ui.js';
 import { params, loadAssets } from './assets.js';
 import { SLOT_KEY, SETTINGS_KEY, newSave, readJSON, writeJSON, migrateV1 } from './save.js';
@@ -78,6 +78,7 @@ class App {
     setLoop('amb', atCamp ? 'campfire' : screen === 'map' ? (this.save && this.save.faction === 'them' ? 'night' : 'forest') : null);
     if (!this.mapAnim) setLoop('walk', null);
     if (this.save && screen === 'map') setMusicChapter(Math.floor((Math.min(this.save.unlocked, MAX_LEVEL) - 1) / 20), this.save.faction === 'them');
+    if (screen !== 'game') music(this.musicCue());
     if ((screen === 'camp' || screen === 'map') && this.save && !this.input.bot && !this.mapAnim) {
       const due = storyDue(this.save); if (due !== undefined) this.showStory(due, true);
     }
@@ -95,13 +96,22 @@ class App {
     // menus and in-game overlays live in a DW-wide design space centred on the screen
     return [this.inDesignSpace() ? x - this.ox : x, y];
   }
+  // which music fits where we are (audio.js maps cues to the pack's tracks, or to generated songs)
+  musicCue() {
+    const s = this.screen;
+    if (s === 'game') return this.gameCue || 'ch0';
+    if (s === 'map') return 'map';
+    if (s === 'expedition') return 'road';
+    if (['camp', 'heroes', 'levels', 'records', 'modes'].includes(s)) return this.save && this.save.faction === 'them' ? 'town_them' : 'town';
+    return 'title';
+  }
   get ox() { return Math.floor((W - DW) / 2); }
   inDesignSpace() { return this.screen !== 'game' || !!this.overlay;
   }
   bindInput() {
     const c = this.canvas;
     c.addEventListener('pointerdown', e => {
-      initAudio(); if (this.screen !== 'loading') playMusic(this.screen === 'game' ? 0 : 2);
+      initAudio(); if (this.screen !== 'loading') music(this.musicCue());
       try { c.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       const [x, y] = this.toLogical(e);
       this.pressBtn = [...this.buttons].reverse().find(b => b.hit(x, y) && !b.disabled) || null;

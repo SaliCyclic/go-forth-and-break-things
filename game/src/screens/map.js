@@ -171,7 +171,7 @@ export const MapScreen = {
     const [hx, hy] = md.nodes[0]; icon('house_white', hx - mx, hy);
     for (let L = 1; L <= MAX_LEVEL; L++) {
       const x = md.nodes[L][0] - mx, y = md.nodes[L][1]; if (x < -12 || x > W + 12) continue;
-      const done = L < un, cur = L === un, col = done ? 'gold' : cur ? 'white' : 'grey';
+      const done = L < un, cur = L === un;
       if (L % 20 === 0) icon('crown_' + (done ? 'gold' : cur ? 'red' : 'grey'), x, y - 2);
       else if (L % 5 === 0) icon('skull_' + (done ? 'gold' : cur ? 'red' : 'grey'), x, y - 1);
       else if (done) {   // cleared: a tick (white tick = all 3 stars)

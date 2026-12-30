@@ -276,6 +276,8 @@ import build_sfx
 build_sfx.build(ROOT, A, manifest)
 import build_town
 build_town.build(ROOT, A, manifest)
+import build_music
+build_music.build(ROOT, A, manifest)
 
 
 with open(os.path.join(A, 'manifest.json'), 'w') as f: json.dump(manifest, f, indent=1)

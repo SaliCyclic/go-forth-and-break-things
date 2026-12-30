@@ -4,7 +4,7 @@ import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HER
   buildLevel, buildChunk, mulberry32, biomeOf } from './data.js';
 import { drawText, wrapText } from './font.js';
 import { hudChip, ribbon, INK, PAL } from './ui.js';
-import { sfx } from './audio.js';
+import { sfx, music } from './audio.js';
 
 const PHI = 2.39996323;
 const MAX_DRAWN = 90;
@@ -267,6 +267,7 @@ export class Game {
         hp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), maxHp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), speed: ev.mini ? 11 : 8, atkT: ev.mini ? 3.2 : 2.6, power: 999, anim: 0, wave: ev.wave, hit: 0, boss: true, mini: !!ev.mini, final: !!ev.final,
         coin: ev.mini ? 25 + Math.floor(L) : 60 + Math.floor(L * 2) });
       this.waveAlive.set(ev.wave, (this.waveAlive.get(ev.wave) || 0) + 1);
+      if (!ev.mini && !this.rush) { music('boss'); this.app.gameCue = 'boss'; }   // the big fight gets its own track
       this.showBanner(ev.stage !== undefined ? `BOSS ${ev.stage + 1}/${RUSH.stages}` : ev.mini ? 'MINI-BOSS!' : 'BOSS!', ev.stage !== undefined && !ev.final ? `DEFEAT ${b.name}` : `DEFEAT ${b.name} TO WIN`, 2.0); sfx.boss(); this.shake = ev.mini ? 3 : 5;
     } else if (ev.type === 'stage') {   // boss rush: the next boss sets the difficulty from here on
       this.level = ev.L; this.rushStage = ev.stage;
@@ -491,6 +492,7 @@ export class Game {
   }
 
   offerCards() {
+    this.banner = null; this.hint = null;   // the boon cards need the screen to themselves
     const pool = CARDS.slice(); const pick = [];
     for (let i = 0; i < 3 && pool.length; i++) {
       const tot = pool.reduce((a, c) => a + c.w, 0); let r = this.draftRng() * tot; let k = 0;
@@ -732,7 +734,7 @@ export class Game {
     this.hint = { key, text: T[key], t: 0, dur: 3.2 }; sfx.talk(this.app.save && this.app.save.faction === 'them');
   }
   updateHints() {
-    if (this.hint) return;
+    if (this.hint || (this.banner && this.banner.t < this.banner.dur)) return;   // one message at a time
     const g = this.gates.find(g => !g.done);
     const tg = g && g.x < W - 30 && g.sides.find(s => TROOP_OF_OP[s.op] && !(this.app.settings.hints || {})[TROOP_OF_OP[s.op]]);
     if (tg) this.showHint(TROOP_OF_OP[tg.op]);
@@ -885,18 +887,20 @@ export class Game {
       drawText(ctx, lb, SQUAD_X + 43, my + 2, { scale: 2, color: '#2a0a0e', outline: null }); }
   }
   drawHint(ctx) {
+    const HINT_X0 = 104;   // the hero card ends here
     const h = this.hint; const a = Math.min(1, h.t * 4, (h.dur - h.t) * 3);
     ctx.globalAlpha = Math.max(0, a);
     if (this.bigText) {   // large text: two lines at double size
-      const lines = h.lines || (h.lines = wrapText(h.text, 26)); const tw = Math.max(...lines.map(l => l.length)) * 12 + 20;
-      const x = Math.round(W / 2 - tw / 2), y = 80, hh = lines.length * 18 + 8;
+      const lines = h.lines || (h.lines = wrapText(h.text, 22)); const tw = Math.max(...lines.map(l => l.length)) * 12 + 20;
+      // above the lanes, clear of the squad's count, and right of the hero card
+      const x = Math.round(Math.max(HINT_X0, Math.min(W - tw - 2, (HINT_X0 + W) / 2 - tw / 2))), y = 38, hh = lines.length * 18 + 8;
       hudChip(ctx, x, y, tw, hh);
-      lines.forEach((l, k) => drawText(ctx, l, W / 2, y + 6 + k * 18, { align: 'center', scale: 2, color: INK, outline: null }));
+      lines.forEach((l, k) => drawText(ctx, l, x + tw / 2 + 2, y + 6 + k * 18, { align: 'center', scale: 2, color: INK, outline: null }));
       ctx.fillStyle = PAL.accent; ctx.fillRect(x + 3, y + 3, 2, hh - 6);
     } else {
-      const tw = h.text.length * 6 + 16, x = Math.round(W / 2 - tw / 2), y = 92;
+      const tw = h.text.length * 6 + 16, x = Math.round(Math.max(HINT_X0, (HINT_X0 + W) / 2 - tw / 2)), y = 40;
       hudChip(ctx, x, y, tw, 18);
-      drawText(ctx, h.text, W / 2, y + 6, { align: 'center', color: INK, outline: null });
+      drawText(ctx, h.text, x + tw / 2 + 2, y + 6, { align: 'center', color: INK, outline: null });
       ctx.fillStyle = PAL.accent; ctx.fillRect(x + 3, y + 3, 2, 12);
     }
     ctx.globalAlpha = 1;
@@ -982,7 +986,10 @@ export class Game {
         ctx.fillStyle = '#c9b08a'; ctx.fillRect(bx + 1, cy + 1, 1, 1); ctx.fillRect(bx + bw - 2, cy + 1, 1, 1);  // nails
         ctx.fillRect(bx + 1, cy + bh - 2, 1, 1); ctx.fillRect(bx + bw - 2, cy + bh - 2, 1, 1);
         drawText(ctx, label, x + 7 + (icon ? 8 : 0), cy + 3, { align: 'center', scale: 2, color: C.text, outline: '#140c08' });
-        if (icon) ctx.drawImage(icon, bx + 12, cy + 2, 16, 16);
+        if (icon) {
+          if (TROOP_OF_OP[gs.op]) { ctx.fillStyle = '#d8ccb0'; ctx.fillRect(bx + 12, cy + 2, 16, 16); ctx.fillStyle = '#2a1c12'; ctx.fillRect(bx + 12, cy + 17, 16, 1); }   // a light backing so dark troops read on the sign
+          ctx.drawImage(icon, bx + 12, cy + 2, 16, 16);
+        }
         // shape badge (colour-independent): up-arrow = good, down-arrow = bad, ? = mystery
         const gx = bx + 3, gy = cy + 6;
         const glyph = odd ? GLYPH_ODD : good ? GLYPH_UP : GLYPH_DOWN;
@@ -1106,6 +1113,7 @@ export class Game {
       let cx = Math.round(bx - tot / 2); const cy = by - 14;
       sp.forEach((t, i) => {
         ctx.fillStyle = 'rgba(15,10,25,0.7)'; ctx.fillRect(cx, cy, cw[i], 12);
+        ctx.fillStyle = '#d8ccb0'; ctx.fillRect(cx + 1, cy + 1, 11, 10);
         ctx.drawImage(this.portrait(TROOPS[t].sheet[this.faction]), cx + 1, cy, 12, 12);
         drawText(ctx, String(this.mix[t]), cx + 13, cy + 3, { color: t === 'guard' ? '#9dd8ff' : t === 'heavy' ? '#ffd34d' : '#9dffb0', outline: null });
         cx += cw[i] + 2;

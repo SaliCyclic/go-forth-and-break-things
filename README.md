@@ -29,7 +29,7 @@ Available on Itch.io here: https://salicyclic.itch.io/go-forth-and-break-things
   - 11 buildings to build and upgrade (barracks, blacksmith, market, armory, chapel…). Each grows through four looks as you level it, and the town fills with villagers. Release builds use buildings from PONETI's Pixel Map Creator; a copy built from this repo alone draws simpler ones in code.
   - The armory, stables and chapel (boneyard, beast pens and shaman hut for the Horde) open as you progress and unlock specialist troops.
   - Hero unlocks and mastery.
-- **Sound:** recorded sound effects plus camp and map ambience in the release builds; a copy built from this repo alone uses generated chiptune sounds instead. Music is generated.
+- **Sound:** recorded music for the menus, town, map, each chapter, bosses and results, plus recorded sound effects and camp and map ambience, in the release builds; a copy built from this repo alone uses generated chiptune music and sounds instead.
 - **Options:** sound, music, theme, vibration, reduced flash/shake, large story and hint text, and a performance mode for older phones.
 - **Saves:** 3 save slots, with copyable save codes to move a save between devices (Export / Import on the save screen).
 
@@ -69,6 +69,8 @@ Python 3 with Pillow and NumPy is required. `.7z` files are read by `tools/un7z.
 - `fuzz.mjs`: random taps, drags, keys and window resizes on every screen; reports errors and broken save values.
 - `corrupt.mjs`: loads damaged saves to check the game repairs them.
 - `sndtest.mjs`: lists which recorded sounds play during a short session.
+- `musictest.mjs`: checks which music track plays on each screen and moment, and that music off pauses it.
+- `textaudit.mjs`: screenshots about 50 screens in both factions, themes and three window sizes, and reports text that is cut off, overlapping or hard to read.
 - `squadmath.mjs`: thousands of random gains and losses on a mixed squad; checks the counts always add up.
 - `mix.mjs`: plays a level with specialists and takes screenshots.
 - `modes.mjs`: plays a boss rush and a whole expedition on autopilot, with screenshots. `expev.mjs`: screenshots of each kind of expedition stop. `modebal.mjs`: how far the autopilot gets in both modes with a typical town at three points in the story.

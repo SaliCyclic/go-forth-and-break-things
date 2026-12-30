@@ -22,7 +22,7 @@ export function initAudio() {
   loadQueued();
 }
 // The app going to the background must not keep making noise (Android keeps WebAudio running).
-export function setHidden(h) { if (!ac) return; try { if (h) ac.suspend(); else ac.resume(); } catch (e) { /* ignore */ } }
+export function setHidden(h) { if (!ac) return; try { if (h) ac.suspend(); else ac.resume(); } catch (e) { /* ignore */ } holdTracks(h || !musOn); }
 
 // ---- recorded samples ----
 let ambBus = null, sampleList = null, urlOf = null;
@@ -64,7 +64,7 @@ function startLoop(name, k) {
   src.connect(g); g.connect(name === 'amb' ? ambBus : sfxBus); src.start(); L.src = src; L.g = g;
 }
 export function setSfx(on) { sfxOn = on; if (sfxBus) sfxBus.gain.value = on ? 0.5 : 0; }
-export function setMusic(on) { musOn = on; if (musBus) musBus.gain.value = on ? 0.22 : 0; }
+export function setMusic(on) { musOn = on; if (musBus) musBus.gain.value = on ? 0.22 : 0; if (ac) holdTracks(!on); }
 
 let noiseBuf = null;
 function noise() {
@@ -209,3 +209,47 @@ export function playMusic(i) {
   }, 50);
 }
 export function stopMusic() { if (musTimer) clearInterval(musTimer); musTimer = null; }
+
+// ---- recorded music (the art pack's chiptune tracks), with the generated songs above as the fallback ----
+// Tracks stream through <audio> elements (a 100 s track decoded into memory would take ~35 MB), routed into the
+// music bus so the music setting still applies. Two players crossfade when the track changes.
+let trackList = null, trackUrl = null, players = [], cur = 0, curKey = null, trackOk = true;
+const TRACK_VOL = 1.4;   // recorded tracks against the generated songs' level on the music bus
+// what plays where: [track, generated song to fall back on]
+const CUES = {
+  title: ['rising', 2], town: ['story', 2], town_them: ['night', 2], map: ['longroad', 2], road: ['longroad', 2],
+  ch0: ['forward', 0], ch1: ['challenge', 0], ch2: ['space', 0], ch3: ['storm', 0], ch4: ['unknown', 0],
+  boss: ['boss', 0], endless: ['storm', 1], rush: ['boss', 1], victory: ['victory', 2], defeat: ['night', 2],
+};
+export function loadMusic(list, resolve) { trackList = list || null; trackUrl = resolve; }
+function player(i) {
+  if (players[i]) return players[i];
+  const el = new Audio(); el.loop = true; el.preload = 'auto';
+  const g = ac.createGain(); g.gain.value = 0;
+  try { ac.createMediaElementSource(el).connect(g); g.connect(musBus); } catch (e) { trackOk = false; }
+  el.addEventListener('error', () => { if (players[cur] && players[cur].el === el) { trackOk = false; const c = curKey; curKey = null; music(c); } });
+  return (players[i] = { el, g });
+}
+// switch the music to a cue (see CUES); the same cue again changes nothing
+export function music(cue) {
+  if (!ac || !CUES[cue]) return;
+  const [key, song] = CUES[cue];
+  if (!trackList || !trackList[key] || !trackOk) {   // no pack, or this browser can't play it: generated music
+    if (curKey && players[cur]) fadeOut(players[cur]); curKey = null;
+    playMusic(song); return;
+  }
+  if (curKey === key) return;
+  stopMusic();
+  const old = players[cur]; if (old && curKey) fadeOut(old);
+  cur = 1 - cur; curKey = key; const p = player(cur);
+  if (!trackOk) return music(cue);
+  p.el.src = trackUrl(trackList[key].src); p.el.currentTime = 0;
+  p.g.gain.cancelScheduledValues(ac.currentTime); p.g.gain.setValueAtTime(0, ac.currentTime); p.g.gain.linearRampToValueAtTime(TRACK_VOL, ac.currentTime + 0.8);
+  const pr = p.el.play(); if (pr && pr.catch) pr.catch(() => { if (curKey === key) { trackOk = false; curKey = null; music(cue); } });
+}
+function fadeOut(p) {
+  const t = ac.currentTime; p.g.gain.cancelScheduledValues(t); p.g.gain.setValueAtTime(p.g.gain.value, t); p.g.gain.linearRampToValueAtTime(0, t + 0.6);
+  const el = p.el; setTimeout(() => { if (!players.some((q, i) => q === p && i === cur && curKey)) el.pause(); }, 700);
+}
+// pause the stream while the app is hidden or music is off (saves battery; the generated songs stop by themselves)
+function holdTracks(hold) { const p = players[cur]; if (!p || !curKey) return; if (hold) p.el.pause(); else { const pr = p.el.play(); if (pr && pr.catch) pr.catch(() => {}); } }

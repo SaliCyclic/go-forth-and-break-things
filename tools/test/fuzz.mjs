@@ -19,7 +19,7 @@ while (Date.now() - t0 < +secs * 1000) {
     if (r < 0.62) await pg.mouse.click(rnd() * vp.width, rnd() * vp.height);
     else if (r < 0.75) { // prefer real buttons sometimes
       const bt = await pg.evaluate(() => { const a = window.__ipp; const c = document.querySelector('canvas').getBoundingClientRect(); const bs = (a.buttons || []).filter(x => !x.disabled);
-        if (!bs.length) return null; const x = bs[Math.floor(Math.random() * bs.length)]; const k = c.width / a.W; return [c.left + (x.x + (a.ox || 0) + x.w / 2) * k, c.top + (x.y + x.h / 2) * k, x.label]; });
+        if (!bs.length) return null; const x = bs[Math.floor(Math.random() * bs.length)]; const k = c.width / document.querySelector('canvas').width; return [c.left + (x.x + (a.ox || 0) + x.w / 2) * k, c.top + (x.y + x.h / 2) * k, x.label]; });
       if (bt) await pg.mouse.click(bt[0], bt[1]);
     } else if (r < 0.85) { const x = rnd() * vp.width, y = rnd() * vp.height; await pg.mouse.move(x, y); await pg.mouse.down();
       for (let i = 0; i < 6; i++) await pg.mouse.move(x + (rnd() - 0.5) * 600, y + (rnd() - 0.5) * 300, { steps: 2 }); await pg.mouse.up(); }

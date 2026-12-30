@@ -1,6 +1,6 @@
 # Credits & asset licenses
 
-Game code, the pixel font, the town scenery (drawn in code) and all sound/music (synthesized in code) are original to this project and released under the MIT License.
+Game code, the pixel font, the town scenery (drawn in code) and the fallback sound and music (synthesized in code) are original to this project and released under the MIT License.
 
 **This repository contains no art.** Several packs below may be used in games but not redistributed as files, so to keep things simple none are committed. Download them from their authors and build with `tools/unpack_art.| Asset pack | Author | License (summary) | Used for |
 |---|---|---|---|
@@ -16,6 +16,7 @@ Game code, the pixel font, the town scenery (drawn in code) and all sound/music 
 | [Ghost Pixel Animation – Dark](https://toffeecraft.itch.io/ghost-pixel-animation-dark) | ToffeeCraft | Paid pack: use in games; no redistribution | Void Tyrant boss |
 | [Pixel Map Creator](https://poneti.itch.io/pixel-map-creator) | PONETI | Paid pack: use in games; no redistribution | Story-mode world map, camp town buildings |
 | [Sound effects](https://alkakrab.itch.io) | AlkaKrab | Royalty-free for games; no redistribution of the files | Shots, hits, crates, coins, gates, UI, footsteps, camp and map ambience |
+| Chiptune Adventure Music Pack | Philip Zubarik | Paid pack: use in games; no redistribution | All recorded music (menus, town, map, levels, bosses, results) |
 | [Animated Traps](https://stealthix.itch.io/animated-traps) | Stealthix | CC0 | Spike & fire traps |
 
 The same list is shown in-game under **Title → Credits**.

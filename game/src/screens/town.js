@@ -94,7 +94,7 @@ export const TownScreen = {
     ctx.fillStyle = '#2a1206'; for (let r = 0; r < 7; r++) ctx.fillRect(x - r - 1, ay - r - 1, r * 2 + 3, 2);
     ctx.fillStyle = '#ffd34d'; for (let r = 0; r < 6; r++) ctx.fillRect(x - r, ay - r, r * 2 + 1, 1);
     // the note sits on the street below a back-row building, or above a front-row one
-    const tw = 104, tx = Math.max(4, Math.min(DW - tw - 4, x - tw / 2)), ty = base < 190 ? base + 2 : base - 72;
+    const tw = 104, tx = Math.max(4, Math.min(DW - tw - 4, x + 4)), ty = base < 190 ? base + 4 : base - 74;   // on the street below a back-row building, above a front-row one
     hudChip(ctx, tx, ty, tw, 22);
     drawText(ctx, 'TAP TO BUILD', tx + tw / 2, ty + 4, { align: 'center', color: INK, outline: null });
     drawText(ctx, 'AND GET STRONGER', tx + tw / 2, ty + 12, { align: 'center', color: PAL.accent, outline: null });
@@ -210,7 +210,7 @@ export const TownScreen = {
     drawText(ctx, `EACH LEVEL: ${def.desc}`, 168, 52, { color: INK, outline: null });
     drawText(ctx, `NOW: ${this.buildingNow(k)}`, 168, 62, { color: PAL.accent, outline: null });
     if (def.troop) drawText(ctx, lv ? TROOPS[def.troop].desc : 'BUILD IT TO UNLOCK THEIR GATES', 168, 72, { color: INK_SOFT, outline: null });
-    if (locked) drawText(ctx, `REACH LEVEL ${def.req} TO BUILD THIS`, 168, 90, { color: '#a83030', outline: null });
+    if (locked) drawText(ctx, `LOCKED: REACH LEVEL ${def.req}`, 168, 90, { color: PAL.accent, outline: null });
     else if (lv >= def.max) drawText(ctx, 'FULLY UPGRADED', 168, 90, { color: PAL.good, outline: null });
   },
 };

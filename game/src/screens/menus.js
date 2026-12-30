@@ -21,6 +21,7 @@ const CREDITS = [
   { what: 'VOID TYRANT: GHOST PIXEL ANIMATION (DARK)', who: 'TOFFEECRAFT', url: 'https://toffeecraft.itch.io/ghost-pixel-animation-dark' },
   { what: 'MAP & TOWN: PIXEL MAP CREATOR', who: 'PONETI', url: 'https://poneti.itch.io/pixel-map-creator' },
   { what: 'SOUND EFFECTS', who: 'ALKAKRAB', url: 'https://alkakrab.itch.io' },
+  { what: 'MUSIC: CHIPTUNE ADVENTURE MUSIC PACK', who: 'PHILIP ZUBARIK' },
   { what: 'SPIKE & FIRE TRAPS: ANIMATED TRAPS', who: 'STEALTHIX', lic: 'CC0', url: 'https://stealthix.itch.io/animated-traps' },
   { what: 'CODE, FONT, SOUND, MUSIC & TOWN', who: 'GO FORTH AND BREAK THINGS', lic: 'MIT', url: 'https://github.com/SaliCyclic/go-forth-and-break-things' },
 ];
@@ -130,7 +131,7 @@ export const MenuScreens = {
         this.save = newSave(f); this.persist(); sfx.gateGood(); this.go('camp');
       }, { kind: 'tile', extra: (ctx, bt, py) => {
         const F = FACTIONS[f]; const cx = bt.x + bt.w / 2;
-        drawText(ctx, F.short, cx, py + 8, { align: 'center', scale: 3, color: f === 'us' ? '#2f5f9a' : PAL.accent, outline: null });
+        drawText(ctx, F.short, cx, py + 8, { align: 'center', scale: 3, color: f === 'us' ? (PAL.ink === '#4a3420' ? '#2f5f9a' : '#6f9fd8') : PAL.accent, outline: null });   // the Realm's blue, lighter on dark panels
         drawText(ctx, F.name, cx, py + 34, { align: 'center', color: INK, outline: null });
         F.heroes.forEach((id, k) => this.drawChar(ctx, HEROES[id].sheet, 'walk', bt.x + 20 + k * 29, py + 98 - (k % 2) * 6, { flip: f === 'them', phase: k }));
         drawText(ctx, F.blurb, cx, py + 110, { align: 'center', color: INK_SOFT, outline: null });

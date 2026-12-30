@@ -43,10 +43,10 @@ export const ModesScreen = {
       const x = tileX(i);
       panel(ctx, x, TILE_Y, TILE_W, TILE_H);
       drawText(ctx, m.name, x + TILE_W / 2, TILE_Y + 10, { align: 'center', color: m.open ? INK : INK_SOFT, outline: null });
-      m.lines.forEach((l, k) => drawText(ctx, l, x + 8, TILE_Y + 32 + k * 10, { color: INK_SOFT, outline: null }));
-      drawText(ctx, m.best, x + 8, TILE_Y + 80, { color: PAL.accent, outline: null });
-      if (m.id === 'exp' && this.save.exp && m.open) drawText(ctx, `IN PROGRESS: STOP ${Math.max(1, this.save.exp.col + 1)}`, x + 8, TILE_Y + 92, { color: PAL.good, outline: null });
-      if (!m.open) drawText(ctx, `REACH LEVEL ${m.req}`, x + TILE_W / 2, TILE_Y + TILE_H - 24, { align: 'center', color: '#a83030', outline: null });
+      m.lines.forEach((l, k) => drawText(ctx, l, x + 8, TILE_Y + 30 + k * 10, { color: INK_SOFT, outline: null }));
+      drawText(ctx, m.best, x + 8, TILE_Y + 74, { color: PAL.accent, outline: null });
+      if (m.id === 'exp' && this.save.exp && m.open) drawText(ctx, `NOW AT STOP ${Math.max(1, this.save.exp.col + 1)}/${EXP.cols}`, x + 8, TILE_Y + 86, { color: PAL.good, outline: null });
+      if (!m.open) drawText(ctx, `REACH LEVEL ${m.req}`, x + TILE_W / 2, TILE_Y + TILE_H - 24, { align: 'center', color: PAL.accent, outline: null });
     });
   },
 };
