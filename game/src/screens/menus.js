@@ -22,7 +22,7 @@ const CREDITS = [
   { what: 'STORY MAP: PIXEL MAP CREATOR', who: 'PONETI', url: 'https://poneti.itch.io/pixel-map-creator' },
   { what: 'SOUND EFFECTS', who: 'ALKAKRAB', url: 'https://alkakrab.itch.io' },
   { what: 'SPIKE & FIRE TRAPS: ANIMATED TRAPS', who: 'STEALTHIX', lic: 'CC0', url: 'https://stealthix.itch.io/animated-traps' },
-  { what: 'CODE, FONT, SOUND, MUSIC & CAMP SCENES', who: 'GO FORTH AND BREAK THINGS', lic: 'MIT', url: 'https://github.com/SaliCyclic/go-forth-and-break-things' },
+  { what: 'CODE, FONT, SOUND, MUSIC & TOWN', who: 'GO FORTH AND BREAK THINGS', lic: 'MIT', url: 'https://github.com/SaliCyclic/go-forth-and-break-things' },
 ];
 
 export const MenuScreens = {

@@ -10,6 +10,10 @@ Available on Itch.io here: https://salicyclic.itch.io/go-forth-and-break-things
 - **10 heroes:** 5 per faction, each with its own upgradable attack and a gate perk (for example, crits also charge gates, or blasts reach both doors).
   - The Realm: Archer, Lancer, Wizard, Priest, Swordsman.
   - The Horde: Orc Raider, Bone Archer, Imp, Necromancer, Orc Rider.
+- **Mixed squads:** besides your hero's troops, recruit specialists at their own gates once you've built their home in town.
+  - Guards (knights / bone guards) take several hits each before anyone else falls.
+  - Heavies (templars / werebears) hit several times harder than a basic troop.
+  - Healers (clerics / shamans) bring fallen troops back during a run.
 - **100 levels:**
   - 3 waves each, then a mini-boss, plus a full boss every 5th level. Each big boss has a signature move: a double slam, a charge, a blink or a summon.
   - Progress is automatically saved after every level.
@@ -18,9 +22,11 @@ Available on Itch.io here: https://salicyclic.itch.io/go-forth-and-break-things
 - **Endless mode:** survive as many waves as you can. Your top 5 runs per hero are kept on the Records screen.
 - **Daily challenge:** one seeded level per day with a twist (Gold Rush, Swarm, Glass Cannon, Gate Storm) and a once-a-day reward.
 - **Records:** lifetime stats and 14 achievements with coin rewards.
-- **Rogue-lite camp:**
+- **Camp town:**
   - You keep your coins on defeat.
-  - 8 permanent upgrades, plus hero unlocks and mastery.
+  - 11 buildings to build and upgrade (barracks, blacksmith, market, armory, chapel…). Each grows from a tent to a hall as you level it, and the town fills with villagers.
+  - The armory, stables and chapel (boneyard, beast pens and shaman hut for the Horde) open as you progress and unlock specialist troops.
+  - Hero unlocks and mastery.
 - **Sound:** recorded sound effects plus camp and map ambience in the release builds; a copy built from this repo alone uses generated chiptune sounds instead. Music is generated.
 - **Options:** sound, music, theme, vibration, reduced flash/shake, large story and hint text, and a performance mode for older phones.
 - **Saves:** 3 save slots, with copyable save codes to move a save between devices (Export / Import on the save screen).
@@ -44,6 +50,13 @@ Python 3 with Pillow and NumPy is required. `.7z` files are read by `tools/un7z.
 
 **Debug URL flags:** `?level=N`, `?endless`, `?faction=us|them`, `?hero=<id>`, `?camp=N`, `?coins=N`, `?bot=1` (autopilot), `?speed=N`, `?daily`, `?debug=1` (frame-time overlay), `?screen=camp|heroes|levels|slots|faction|options|records|credits`.
 
+## Code layout
+
+- `game/src/main.js`: app shell (screens, input, main loop). Each screen's code is in `game/src/screens/` (menus, map, heroes, town, play, records) and is mixed into the app.
+- `game/src/game.js`: a run (squad, gates, enemies, bosses, drawing). `data.js`: heroes, troops, levels, buildings and balance numbers.
+- `game/src/save.js`: save slots, save codes and upgrades of older saves. `assets.js`: loading images and sounds.
+- `game/src/camp.js`: town buildings and scenery, drawn in code.
+
 ## Testing
 
 `tools/test/` contains Playwright scripts:
@@ -53,6 +66,9 @@ Python 3 with Pillow and NumPy is required. `.7z` files are read by `tools/un7z.
 - `fuzz.mjs`: random taps, drags, keys and window resizes on every screen; reports errors and broken save values.
 - `corrupt.mjs`: loads damaged saves to check the game repairs them.
 - `sndtest.mjs`: lists which recorded sounds play during a short session.
+- `squadmath.mjs`: thousands of random gains and losses on a mixed squad; checks the counts always add up.
+- `mix.mjs`: plays a level with specialists and takes screenshots.
+- `town.mjs`: screenshots of the town at different stages, for both factions.
 - `sweep.mjs`: visits every screen and plays every hero, the daily, both side quests and endless. Exits non-zero on any error; CI runs it before each release build.
 
 Install with `npm i playwright`.

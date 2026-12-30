@@ -54,15 +54,94 @@ export function campBackdrop(w, them) {
   g.fillStyle = P.grass; g.fillRect(0, HORIZON, w, 216 - HORIZON);
   g.fillStyle = P.grassHi; g.fillRect(0, HORIZON, w, 1);
   for (let i = 0; i < w * 1.4; i++) { const x = Math.floor(r() * w), y = HORIZON + 2 + Math.floor(r() * (214 - HORIZON)); g.fillStyle = r() < 0.5 ? P.grassHi : P.grassLo; g.fillRect(x, y, 1, 1); if (r() < 0.3) g.fillRect(x - 1, y + 1, 1, 1), g.fillRect(x + 1, y + 1, 1, 1); }
-  // a beaten-earth clearing (centred on the design-space camp, which sits at x = (w-384)/2)
-  const ox = Math.floor((w - 384) / 2);
-  csEllipse(g, ox + 92, 198, 78, 17, P.dirtLo, true); csEllipse(g, ox + 92, 198, 70, 14, P.dirt, true);
-  // path leading off to the right (where the march begins)
-  for (let x = ox + 150; x < w; x++) { const y = 200 + Math.round(Math.sin(x * 0.05) * 3); g.fillStyle = P.dirt; g.fillRect(x, y - 3, 1, 7); g.fillStyle = P.dirtLo; if (x % 3 === 0) g.fillRect(x, y + 4, 1, 1); }
+  // the town's main street runs between the two rows of buildings and out to the right (where the march begins)
+  for (let x = 0; x < w; x++) {
+    const y0 = TOWN_STREET - 6 + Math.round(Math.sin(x * 0.04) * 1.5);
+    g.fillStyle = P.dirtLo; g.fillRect(x, y0 - 1, 1, 15); g.fillStyle = P.dirt; g.fillRect(x, y0, 1, 13);
+    if ((x * 7) % 11 === 0) { g.fillStyle = P.dirtLo; g.fillRect(x, y0 + 3 + (x % 7), 1, 1); }
+  }
   // back fence / palisade
   if (!them) { for (let x = 0; x < w; x += 12) { g.fillStyle = P.fence; g.fillRect(x, HORIZON + 6, 2, 12); } g.fillStyle = P.fenceHi; g.fillRect(0, HORIZON + 9, w, 1); g.fillRect(0, HORIZON + 14, w, 1); }
   else for (let x = 0; x < w; x += 6) { const h = 22 + ((x * 7) % 9); g.fillStyle = P.fence; g.fillRect(x, HORIZON + 14 - h, 5, h); g.fillStyle = P.fenceHi; g.fillRect(x + 1, HORIZON + 14 - h, 1, h); g.fillStyle = P.fence; g.fillRect(x + 1, HORIZON + 11 - h, 3, 3); g.fillRect(x + 2, HORIZON + 9 - h, 1, 2); }
   return (csCache[key] = c);
+}
+
+// ---- town buildings: one per camp upgrade, growing with its level (drawn in code, cached) ----
+export const TOWN_STREET = 178;
+// roof colour and yard prop for each building; the Horde uses darker hides, bone and red war paint
+export const TOWN_STYLE = {
+  men:    { roof: '#b4483c', prop: 'banner' },   gate:   { roof: '#c89a30', prop: 'flag' },
+  dmg:    { roof: '#5a5a64', prop: 'anvil', chimney: 1 }, rate: { roof: '#3a6ab0', prop: 'target' },
+  siege:  { roof: '#7a5434', prop: 'ram' },      shield: { roof: '#3a8a6a', prop: 'shield' },
+  quart:  { roof: '#7a4a8a', prop: 'crates' },   loot:   { roof: '#d89a30', prop: 'sacks' },
+  guard:  { roof: '#5a6a80', prop: 'shield' },   heavy:  { roof: '#8a5a30', prop: 'hay' },
+  healer: { roof: '#d8d0c0', prop: 'well', bell: 1 },
+};
+function shadeHex(hex, k) {
+  const n = parseInt(hex.slice(1), 16); const f = v => Math.max(0, Math.min(255, Math.round(v * k)));
+  return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => f(v).toString(16).padStart(2, '0')).join('');
+}
+function tbRoof(g, cx, yTop, yBase, hw, col, them) {   // stepped gable roof with an overhang
+  const h = yBase - yTop, dark = shadeHex(col, 0.72), edge = shadeHex(col, 0.45);
+  for (let y = 0; y <= h; y++) {
+    const k = Math.round(2 + (y / h) * (hw + 2));
+    g.fillStyle = col; g.fillRect(cx - k, yTop + y, k, 1); g.fillStyle = dark; g.fillRect(cx, yTop + y, k + 1, 1);
+    g.fillStyle = edge; g.fillRect(cx - k, yTop + y, 1, 1); g.fillRect(cx + k, yTop + y, 1, 1);
+    if (y % 3 === 2) { g.fillStyle = edge; for (let x = -k + 2; x < k; x += 3) g.fillRect(cx + x, yTop + y, 1, 1); }   // shingle rows
+  }
+  g.fillStyle = edge; g.fillRect(cx - hw - 4, yBase, hw * 2 + 9, 1);
+  if (them) { g.fillStyle = '#e8e0d0'; g.fillRect(cx - 3, yTop - 3, 1, 4); g.fillRect(cx + 3, yTop - 3, 1, 4); g.fillRect(cx - 4, yTop - 4, 1, 1); g.fillRect(cx + 4, yTop - 4, 1, 1); }   // tusks
+}
+function tbWall(g, x, yTop, w, h, them, stone) {
+  const P = them ? ['#6a4a34', '#553a2a', '#3a2418'] : ['#b08a5a', '#946f44', '#5a3c22'];
+  g.fillStyle = P[0]; g.fillRect(x, yTop, w, h); g.fillStyle = P[1];
+  for (let xx = x + 3; xx < x + w; xx += 4) g.fillRect(xx, yTop, 1, h);   // planks
+  g.fillStyle = P[2]; g.fillRect(x, yTop, 1, h); g.fillRect(x + w - 1, yTop, 1, h);
+  if (stone) { for (let r = 0; r < stone; r++) for (let xx = x; xx < x + w; xx += 5) { g.fillStyle = (r + xx) % 2 ? '#8a8a90' : '#74747c'; g.fillRect(xx + (r % 2) * 2, yTop + h - 3 * (r + 1), 4, 3); }
+    g.fillStyle = '#4a4a52'; g.fillRect(x, yTop + h - 3 * stone - 1, w, 1); }
+}
+function tbDoor(g, cx, base, w, h) { g.fillStyle = '#2a1c12'; g.fillRect(cx - (w >> 1), base - h, w, h); g.fillStyle = '#5a3c22'; g.fillRect(cx - (w >> 1) + 1, base - h + 1, w - 2, h - 1); g.fillStyle = '#c8a050'; g.fillRect(cx + (w >> 1) - 2, base - (h >> 1), 1, 1); }
+function tbWindow(g, x, y, lit) { g.fillStyle = '#2a1c12'; g.fillRect(x, y, 5, 5); g.fillStyle = lit ? '#f8d878' : '#5a7a9a'; g.fillRect(x + 1, y + 1, 3, 3); g.fillStyle = '#2a1c12'; g.fillRect(x + 2, y + 1, 1, 3); }
+function tbProp(g, kind, x, base, them, roof) {
+  if (kind === 'banner' || kind === 'flag') { g.fillStyle = '#4a3420'; g.fillRect(x, base - 22, 1, 22); g.fillStyle = them ? '#8a2020' : roof; g.fillRect(x + 1, base - 22, 7, 9); g.fillStyle = shadeHex(them ? '#8a2020' : roof, 0.7); g.fillRect(x + 1, base - 14, 7, 1); if (kind === 'flag') { g.fillStyle = '#f0e0b0'; g.fillRect(x + 3, base - 20, 3, 3); } }
+  else if (kind === 'anvil') { g.fillStyle = '#3a3a42'; g.fillRect(x, base - 6, 9, 3); g.fillRect(x + 2, base - 3, 5, 3); g.fillStyle = '#6a6a74'; g.fillRect(x, base - 6, 9, 1); g.fillStyle = '#5a3c22'; g.fillRect(x - 1, base - 1, 11, 1); }
+  else if (kind === 'target') csTarget(g, x + 4, base);
+  else if (kind === 'ram') { g.fillStyle = '#5a3c22'; g.fillRect(x - 2, base - 6, 14, 4); g.fillStyle = '#3a3a42'; g.fillRect(x + 10, base - 7, 3, 6); g.fillStyle = '#2a1c12'; csEllipse(g, x, base - 1, 2, 2, '#2a1c12'); csEllipse(g, x + 8, base - 1, 2, 2, '#2a1c12'); }
+  else if (kind === 'shield') { g.fillStyle = '#4a3420'; g.fillRect(x + 4, base - 16, 1, 16); csEllipse(g, x + 4, base - 11, 4, 5, them ? '#8a2020' : roof); csEllipse(g, x + 4, base - 11, 1, 1, '#e8d8a8'); }
+  else if (kind === 'crates') { csCrate(g, x - 2, base, 8); csCrate(g, x + 6, base, 7); csCrate(g, x + 1, base - 8, 7); }
+  else if (kind === 'sacks') { for (const [dx, dy] of [[0, 0], [6, 0], [3, -5]]) { csEllipse(g, x + dx + 2, base - 3 + dy, 3, 3, '#c8a870'); g.fillStyle = '#8a6a40'; g.fillRect(x + dx + 1, base - 7 + dy, 3, 1); } g.fillStyle = '#ffd34d'; g.fillRect(x + 4, base - 11, 2, 2); }
+  else if (kind === 'hay') { csEllipse(g, x + 4, base - 4, 6, 4, '#d8b850'); g.fillStyle = '#b8983a'; for (let i = 0; i < 6; i++) g.fillRect(x - 1 + i * 2, base - 6 + (i % 2), 1, 3); }
+  else if (kind === 'well') { g.fillStyle = '#74747c'; g.fillRect(x, base - 6, 10, 6); g.fillStyle = '#8a8a90'; g.fillRect(x, base - 6, 10, 1); g.fillStyle = '#4a3420'; g.fillRect(x, base - 15, 1, 9); g.fillRect(x + 9, base - 15, 1, 9); g.fillRect(x - 1, base - 16, 12, 1); g.fillStyle = '#3a6ab0'; g.fillRect(x + 2, base - 5, 6, 1); }
+}
+// tier 0 = empty plot (the sign and lock are drawn live), 1 = tent, 2 = hut, 3 = house, 4 = hall with a tower
+export function townBuilding(key, tier, them) {
+  const ck = `tb|${key}|${tier}|${them}`; if (csCache[ck]) return csCache[ck];
+  const st = TOWN_STYLE[key] || { roof: '#8a6a42' }; const roof = them ? shadeHex(st.roof, 0.6) : st.roof;
+  const [c, g] = csCanvas(64, 56); const cx = 28, base = 55;
+  g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(cx - 20, base - 1, 44, 2);   // ground shadow
+  if (tier === 0) {
+    g.fillStyle = them ? '#553a2a' : '#806240'; g.fillRect(cx - 16, base - 6, 34, 6); g.fillStyle = them ? '#6a4a34' : '#9c7a50'; g.fillRect(cx - 15, base - 5, 32, 4);
+    for (let x = cx - 16; x <= cx + 17; x += 5) { g.fillStyle = '#5a3c22'; g.fillRect(x, base - 8, 1, 3); }   // pegs and string
+    g.fillStyle = '#c8b890'; g.fillRect(cx - 16, base - 8, 34, 1);
+  } else if (tier === 1) {
+    if (them) csTepee(g, cx, base, 30, 30); else csTent(g, cx, base, 30, 24, '#e8dcc0', '#c9b893', '#6e5a3e', [roof, shadeHex(roof, 0.75)]);
+  } else {
+    const w = tier === 2 ? 28 : 36, h = tier === 2 ? 14 : 18, x = cx - (w >> 1), wallTop = base - h;
+    if (tier === 4) {   // a tower on the left
+      const tx = x - 6, th = 38; tbWall(g, tx, base - th, 11, th, them, 4);
+      g.fillStyle = them ? '#3a2418' : '#5a5a62'; for (let k = 0; k < 3; k++) g.fillRect(tx + k * 4, base - th - 3, 3, 3);
+      tbWindow(g, tx + 3, base - th + 6, true);
+      g.fillStyle = '#4a3420'; g.fillRect(tx + 5, base - th - 13, 1, 10); g.fillStyle = them ? '#8a2020' : roof; g.fillRect(tx + 6, base - th - 13, 6, 4);
+    }
+    tbWall(g, x, wallTop, w, h, them, tier >= 3 ? 1 : 0);
+    tbRoof(g, cx, wallTop - (tier === 2 ? 13 : 17), wallTop, (w >> 1) + 1, roof, them);
+    if (st.chimney && tier >= 3) { g.fillStyle = '#74747c'; g.fillRect(cx + 8, wallTop - 16, 4, 9); g.fillStyle = '#4a4a52'; g.fillRect(cx + 8, wallTop - 16, 4, 1); }
+    if (st.bell && tier >= 3) { g.fillStyle = '#4a3420'; g.fillRect(cx - 3, wallTop - 25, 7, 8); g.fillStyle = '#e8c050'; g.fillRect(cx - 1, wallTop - 23, 3, 4); g.fillStyle = shadeHex(roof, 0.5); g.fillRect(cx - 4, wallTop - 26, 9, 1); }
+    tbDoor(g, cx, base, tier === 2 ? 6 : 7, tier === 2 ? 9 : 11);
+    tbWindow(g, x + 3, wallTop + 4, tier >= 3); if (tier >= 3) tbWindow(g, x + w - 8, wallTop + 4, true);
+  }
+  if (tier >= 1 && st.prop) tbProp(g, st.prop, cx + (tier === 1 ? 20 : 24), base, them, roof);
+  return (csCache[ck] = c);
 }
 
 // ---- prop helpers (all in the 384-wide design space) ----

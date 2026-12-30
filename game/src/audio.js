@@ -132,6 +132,7 @@ export const sfx = {
   weapon() { if (!ac || !sfxOn) return; if (smp('sword_draw', 0.7)) { smp('collect4', 0.45, 1, 0.12); return; } this.pickup(); },
   coin() { if (!ac || !sfxOn || throttle('coin', 70)) return; if (!smp('coin', 0.38, jit(0.05), 0, 3)) tone('square', 1320, 1760, 0.06, 0.06); },
   coins() { if (!ac || !sfxOn) return; if (!smp('coins', 1)) [880, 1175, 1568].forEach((f, i) => tone('square', f, f, 0.06, 0.08, i * 0.05)); },
+  heal() { if (!ac || !sfxOn || throttle('heal', 300)) return; if (smp('spell', 0.35, 1.4)) { smp('collect3', 0.4, 1, 0.1); return; } [523, 659, 784].forEach((f, i) => tone('sine', f, f, 0.12, 0.08, i * 0.06)); },
   parry() { if (!ac || !sfxOn || throttle('parry', 120)) return; smp('parry', 0.6, jit(0.08), 0, 2); },
   boon() { if (!ac || !sfxOn) return; if (smp('drink', 0.6)) { ['collect2', 'collect3', 'collect4'].forEach((k, i) => smp(k, 0.5, 1, 0.1 + i * 0.06)); return; } this.pickup(); },
   build() { if (!ac || !sfxOn) return; if (smp('build', 0.75)) { smp('coin_small', 0.5); return; } this.pickup(); },

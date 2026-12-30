@@ -22,7 +22,7 @@ for (let run = 0; run < maxRuns; run++) {
     const { CAMP, campCost } = await import('./src/data.js');
     for (;;) {
       let best = null;
-      for (const k of Object.keys(CAMP)) { if (app.save.camp[k] >= CAMP[k].max) continue; const c = campCost(k, app.save.camp[k]); if (!best || c < best.c) best = { k, c }; }
+      for (const k of Object.keys(CAMP)) { if (app.save.camp[k] >= CAMP[k].max || (CAMP[k].req && app.save.unlocked < CAMP[k].req)) continue; const c = campCost(k, app.save.camp[k]); if (!best || c < best.c) best = { k, c }; }
       if (!best || best.c > app.save.coins) break;
       app.save.coins -= best.c; app.save.camp[best.k]++;
     }

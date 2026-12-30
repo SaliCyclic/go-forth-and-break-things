@@ -1,6 +1,6 @@
 // Core gameplay (MIT). Side-scrolling: squad on the left moves up/down, fires right; world scrolls right->left.
 // Coordinates: x = screen x (progress axis), y = feet line (lateral axis, inside LANE_T..LANE_B).
-import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS, curseBonus,
+import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS, curseBonus, TROOPS, TROOP_ORDER, TROOP_OF_OP, guardHits, heavyPower, healRate,
   buildLevel, buildChunk, mulberry32, biomeOf } from './data.js';
 import { drawText, wrapText } from './font.js';
 import { hudChip, ribbon, INK, PAL } from './ui.js';
@@ -69,6 +69,11 @@ export class Game {
     this.biome = endless ? 0 : biomeOf(level);
     const camp = app.save.camp;
     this.count = 5 + camp.men * 3;
+    // mixed squad: specialists are part of the count; each built specialist building adds its level to every squad
+    this.mix = { guard: 0, heavy: 0, healer: 0 }; this.troopLv = {}; this.troopTypes = [];
+    for (const t of TROOP_ORDER) { const lv = (camp[t] || 0); this.troopLv[t] = lv; if (lv > 0) { this.troopTypes.push(t); this.mix[t] = lv; this.count += lv; } }
+    this.guardWear = 0; this.fallen = 0; this.healT = 0;
+    this.mixRng = mulberry32((daily ? daily.seed : level * 6151) + 99);
     this.peak = this.count;
     this.sy = LANE_MID; this.ty = LANE_MID;
     this.weapon = 'arrow'; this.wlv = 1 + camp.quart;
@@ -104,13 +109,13 @@ export class Game {
       const m = daily.mod;
       if (m === 'gold') { this.coinMul *= 2; this.hpMul = 1.25; }
       else if (m === 'swarm') this.hpMul = 0.7;
-      else if (m === 'glass') { this.dmgMul *= 1.6; this.count = Math.max(3, Math.round(this.count / 2)); this.peak = this.count; }
+      else if (m === 'glass') { this.dmgMul *= 1.6; this.setCount(Math.max(3, Math.round(this.count / 2))); this.peak = this.count; }
     }
     // map curses (story levels only): harder run, bigger purse
     this.cursed = !endless && !daily && !side ? { ...(app.save.curses || {}) } : {};
     if (this.cursed.tough) this.hpMul = (this.hpMul || 1) * 1.3;
     if (this.cursed.nocrates) this.events = this.events.filter(e => e.type !== 'crate');
-    if (this.cursed.half) { this.count = Math.max(3, Math.round(this.count / 2)); this.peak = this.count; }
+    if (this.cursed.half) { this.setCount(Math.max(3, Math.round(this.count / 2))); this.peak = this.count; }
     this.coinMul *= 1 + curseBonus(this.cursed);
     this.evi = 0;
     this.decorRng = mulberry32(level * 31 + 7);
@@ -213,6 +218,7 @@ export class Game {
     this.updateWaves();
     if (this.pendingDraft !== undefined && this.pendingDraft !== null) { this.pendingDraft -= dt; if (this.pendingDraft <= 0 && this.count > 0) { this.pendingDraft = null; this.offerCards(); return; } }
 
+    this.updateHealers(dt);
     if (this.count <= 0) { this.count = 0; this.lose(); }
     else if (!this.endless && !this.clearT && this.evi >= this.events.length && this.wave >= 3 && !this.enemies.some(e => !e.dead)) this.win();
     this.peak = Math.max(this.peak, this.count);
@@ -222,7 +228,7 @@ export class Game {
     const L = this.diffL; const e = E(L) * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1);
     if (ev.type === 'gate') {
       const [a, b] = ev.gates;
-      this.gates.push({ x: (W + 26), sides: [{ ...a, acc: 0 }, { ...b, acc: 0 }], step: ev.step, done: false, flash: [0, 0], bump: [0, 0] });
+      this.gates.push({ x: (W + 26), sides: [this.mixGate(a), this.mixGate(b)], step: ev.step, done: false, flash: [0, 0], bump: [0, 0] });
     } else if (ev.type === 'crate') {
       const it = ev.item;
       const img = it.kind === 'weapon' ? 'chest' : it.kind === 'men' ? 'crate_big' : 'barrel';
@@ -259,16 +265,16 @@ export class Game {
     }
   }
 
-  gateStep(g, gs) { return Math.max(g.step, this.dps * 1.0) * ({ x: 6, '/': 4, sh: 0.6, pct: 1.5 }[gs.op] || 1); }
+  gateStep(g, gs) { return Math.max(g.step, this.dps * 1.0) * ({ x: 6, '/': 4, sh: 0.6, pct: 1.5, g: 2, k: 3, h: 3 }[gs.op] || 1); }
   static chargeable(gs) { return gs.op !== 'lv' && gs.op !== '?' && !(gs.op === 'x' && gs.val >= 4); }
-  static goodOp(op) { return op === '+' || op === 'x' || op === 'lv' || op === 'sh'; }
+  static goodOp(op) { return op === '+' || op === 'x' || op === 'lv' || op === 'sh' || !!TROOP_OF_OP[op]; }
   chargeGate(g, i, d) {
     const gs = g.sides[i]; if (!Game.chargeable(gs)) return;
     gs.acc += d;
     let step = this.gateStep(g, gs);
     while (gs.acc >= step) {
       gs.acc -= step;
-      if (gs.op === '+') gs.val++;
+      if (gs.op === '+' || TROOP_OF_OP[gs.op]) gs.val++;
       else if (gs.op === '-') { gs.val--; if (gs.val <= 0) { gs.op = '+'; gs.val = 1; } }
       else if (gs.op === 'x') { if (gs.val >= 4) { gs.acc = 0; break; } gs.val++; }
       else if (gs.op === '/') { gs.op = 'x'; gs.val = 2; sfx.flip(); }   // a broken divider flips into a multiplier
@@ -311,9 +317,9 @@ export class Game {
     // Cap the volley rate and fold the surplus into heavier arrows: same damage per second, far fewer objects.
     const vps = w.rate * k, cap = this.calm ? 18 : 24;
     const heavy = vps > cap ? vps / cap : 1;
-    const perArrow = w.dmg * this.count / k * heavy;
+    const pw = this.power; const perArrow = w.dmg * pw / k * heavy;
     const interval = 1 / Math.min(vps, cap);
-    this.dps = w.rate * w.dmg * this.count * (w.spread || 1);
+    this.dps = w.rate * w.dmg * pw * (w.spread || 1);
     this.fireAcc += dt;
     let fired = false;
     if (this.fireAcc > interval * 4) this.fireAcc = interval * 4;   // no burst catch-up after a hitch
@@ -450,7 +456,27 @@ export class Game {
   }
 
   addCoins(n) { const v = Math.round(n * this.coinMul * (this.endless ? 0.3 : 1)); this.coins += v; return v; }
-  setCount(n) { this.count = Math.max(0, Math.min(MAX_SQUAD, Math.round(n))); }
+  // Change the squad size. New troops are basic ones unless scale is set (a x gate grows every troop type);
+  // losses come out of every type in proportion.
+  setCount(n, scale = false) {
+    const old = this.count; n = Math.max(0, Math.min(MAX_SQUAD, Math.round(n)));
+    if (old > 0 && (n < old || scale)) for (const t of TROOP_ORDER) this.mix[t] = Math.floor(this.mix[t] * n / old);
+    this.count = n; this.fitMix();
+  }
+  fitMix() {   // specialists can never outnumber the squad
+    let sp = this.mix.guard + this.mix.heavy + this.mix.healer;
+    for (const t of TROOP_ORDER) { if (sp <= this.count) break; const cut = Math.min(this.mix[t], sp - this.count); this.mix[t] -= cut; sp -= cut; }
+  }
+  addTroops(t, n) { const room = MAX_SQUAD - this.count; n = Math.max(0, Math.min(room, n)); this.mix[t] += n; this.count += n; return n; }
+  get basics() { return this.count - this.mix.guard - this.mix.heavy - this.mix.healer; }
+  // damage output of the squad, in basic troops
+  get power() { return this.basics + this.mix.guard * TROOPS.guard.power + this.mix.heavy * heavyPower(this.troopLv.heavy) + this.mix.healer * TROOPS.healer.power; }
+  // a '+' gate side can turn into a gate for a specialist the player has unlocked
+  mixGate(gs) {
+    if (gs.op !== '+' || !this.troopTypes.length || this.mixRng() >= 0.28) return { ...gs, acc: 0 };
+    const t = this.troopTypes[Math.floor(this.mixRng() * this.troopTypes.length)];
+    return { op: TROOPS[t].op, val: Math.max(1, Math.round(gs.val * TROOPS[t].gateMul)), acc: 0 };
+  }
 
   offerCards() {
     const pool = CARDS.slice(); const pick = [];
@@ -505,10 +531,11 @@ export class Game {
           else { op = 'pct'; val = 30; label = 'MYSTERY: -30%'; }
         }
         if (op === '+') this.setCount(this.count + val + this.gateBonus); else if (op === '-') this.setCount(this.count - val);
-        else if (op === 'x') this.setCount(this.count * val); else if (op === '/') this.setCount(Math.ceil(this.count / val));
+        else if (op === 'x') this.setCount(this.count * val, true); else if (op === '/') this.setCount(Math.ceil(this.count / val));
         else if (op === 'pct') this.setCount(this.count - Math.ceil(this.count * val / 100));
         else if (op === 'lv') { this.wlv = Math.min(6, this.wlv + 1); label = `ATTACK LV${this.wlv}!`; }
         else if (op === 'sh') { this.shield = Math.min(60, this.shield + val); label = `+${val} SHIELD`; }
+        else if (TROOP_OF_OP[op]) { const t = TROOP_OF_OP[op]; const got = this.addTroops(t, val); label = `+${got} ${TROOPS[t].name[this.faction === 'them' ? 1 : 0]}`; }
         let diff = this.count - before;
         if (diff < 0 && this.hero.trait === 'leech') { const back = Math.floor(-diff / 2); if (back > 0) { this.setCount(this.count + back); label = `-${-diff} (${back} RISE)`; diff = this.count - before; } }
         if (this.hero.trait === 'bless' && (diff > 0 || op === 'lv' || op === 'sh')) this.shield = Math.min(60, this.shield + 3 + this.mastery);
@@ -550,10 +577,32 @@ export class Game {
     this.traps = this.traps.filter(t => t.x + t.len > -10);
   }
 
+  // healers bring fallen troops back as basic ones, every 2 seconds
+  updateHealers(dt) {
+    if (!this.mix.healer || !this.fallen || this.count <= 0) return;
+    this.healT += dt; if (this.healT < 2) return; this.healT = 0;
+    const n = Math.min(this.fallen, Math.max(1, Math.round(this.mix.healer * healRate(this.troopLv.healer))));
+    this.fallen -= n; this.setCount(this.count + n);
+    this.float(SQUAD_X + 20, this.sy - 44, `+${n} HEALED`, '#9dffb0'); this.addFx('levelup', SQUAD_X, this.sy + 4, 0.6); sfx.heal();
+  }
   loseMen(n, x, y, quiet) {
     if (this.shield > 0) { const s = Math.min(this.shield, n); this.shield -= s; n -= s; sfx.parry(); if (!this.fx.some(f => f.k === 'shield')) this.addFx('shield', SQUAD_X, this.sy + 6, 1); if (n <= 0) return; }
-    const before = this.count; this.count = Math.max(0, this.count - n);
-    const lost = before - this.count;
+    let blocked = 0; const start = this.count;
+    if (this.mix.guard > 0) {   // guards stand in front: each one takes several hits before it falls
+      const per = guardHits(this.troopLv.guard); const room = this.mix.guard * per - this.guardWear;
+      blocked = Math.min(n, room); n -= blocked; this.guardWear += blocked;
+      const down = Math.min(this.mix.guard, Math.floor(this.guardWear / per));
+      if (down) { this.guardWear -= down * per; this.mix.guard -= down; this.count -= down; }
+      if (!this.mix.guard) this.guardWear = 0;
+    }
+    if (n > 0) {   // the rest falls on everyone else, in proportion
+      const others = this.count - this.mix.guard; const take = Math.min(others, n);
+      if (others > 0) for (const t of ['heavy', 'healer']) this.mix[t] = Math.max(0, this.mix[t] - Math.round(take * this.mix[t] / others));
+      this.count -= take; this.fitMix();
+    }
+    const lost = Math.max(0, start - this.count);
+    if (this.mix.healer > 0 || this.troopTypes.includes('healer')) this.fallen = Math.min(200, this.fallen + lost);
+    if (blocked && !lost && !quiet) this.float(x, y, 'BLOCKED', '#9dd8ff');
     if (lost > 0) {
       sfx.lose();
       for (let i = 0; i < Math.min(lost, 6); i++) {
@@ -650,14 +699,17 @@ export class Game {
   showHint(key) {
     const seen = this.app.settings.hints || (this.app.settings.hints = {});
     if (seen[key] || this.hint || this.app.input.bot) return;
-    const T = { shoot: 'SHOOT A DOOR TO POWER IT UP', door: 'DRAG UP/DOWN: WALK THROUGH ONE DOOR', crate: 'SHOOT CRATES FOR WEAPONS & TROOPS', slam: 'BOSS SLAM! MOVE OUT OF THE RED ZONE' };
+    const T = { shoot: 'SHOOT A DOOR TO POWER IT UP', door: 'DRAG UP/DOWN: WALK THROUGH ONE DOOR', crate: 'SHOOT CRATES FOR WEAPONS & TROOPS', slam: 'BOSS SLAM! MOVE OUT OF THE RED ZONE',
+      guard: 'GUARD GATE: GUARDS TAKE HITS FOR YOU', heavy: 'HEAVY GATE: THEY HIT 3X HARDER', healer: 'HEALER GATE: THEY REVIVE THE FALLEN' };
     seen[key] = 1; this.app.persistSettings();
     this.hint = { key, text: T[key], t: 0, dur: 3.2 }; sfx.talk(this.app.save && this.app.save.faction === 'them');
   }
   updateHints() {
     if (this.hint) return;
     const g = this.gates.find(g => !g.done);
-    if (g && g.x < W - 30) { if (g.x - SQUAD_X > 120) this.showHint('shoot'); else this.showHint('door'); }
+    const tg = g && g.x < W - 30 && g.sides.find(s => TROOP_OF_OP[s.op] && !(this.app.settings.hints || {})[TROOP_OF_OP[s.op]]);
+    if (tg) this.showHint(TROOP_OF_OP[tg.op]);
+    else if (g && g.x < W - 30) { if (g.x - SQUAD_X > 120) this.showHint('shoot'); else this.showHint('door'); }
     else if (this.objects.some(o => !o.dead && !o.barricade && o.x < W - 30)) this.showHint('crate');
   }
 
@@ -714,7 +766,7 @@ export class Game {
     for (const g of this.gates) {
       if (g.done || g.x > 300) continue;
       const val = gs => ({ '+': gs.val + this.gateBonus, '-': -gs.val, x: this.count * (gs.val - 1), '/': -this.count / 2, pct: -this.count * gs.val / 100,
-        lv: 12, sh: gs.val, '?': this.count * 0.2 })[gs.op];
+        lv: 12, sh: gs.val, '?': this.count * 0.2, g: gs.val * 1.6, k: gs.val * 3, h: gs.val * 1.5 })[gs.op];
       return val(g.sides[0]) >= val(g.sides[1]) ? top : bot;
     }
     for (const t of this.traps) if (t.x < SQUAD_X + 140 && t.x + t.len > SQUAD_X - 20) return t.side === 0 ? bot : top;
@@ -754,11 +806,14 @@ export class Game {
     this.layoutSquad(n);
     this.slots.forEach((s, i) => list.push([s.y, 2, i]));
     list.sort((a, b) => a[0] - b[0]);
-    const m = A.manifest.chars[this.hero.sheet]; const simg = A.sheet(this.hero.sheet);
+    const kinds = this.slotKinds(n);
+    const look = { base: [A.manifest.chars[this.hero.sheet], A.sheet(this.hero.sheet), this.hero.atk] };
+    for (const t of TROOP_ORDER) if (this.mix[t]) {   // a specialist that shares the hero's look gets a pale tint so you can tell them apart
+      const sh = TROOPS[t].sheet[this.faction]; look[t] = [A.manifest.chars[sh], A.sheet(sh, sh === this.hero.sheet ? 'ghost' : null), 'atk1']; }
     for (const [, k, o] of list) {
       if (k === 0) this.drawObject(ctx, o);
       else if (k === 1) this.drawEnemy(ctx, o);
-      else this.drawSoldier(ctx, m, simg, o);
+      else { const L = look[kinds[o]] || look.base; this.drawSoldier(ctx, L[0], L[1], o, L[2]); }
     }
     for (const s of this.shots) this.drawShot(ctx, s);
     for (const f of this.fx) {
@@ -885,8 +940,8 @@ export class Game {
         ctx.globalAlpha = 1;
       } else {
         // hanging wooden sign with the value, roped to the curtain top
-        const label = { '/': `/${gs.val}`, '+': `+${gs.val + this.gateBonus}`, pct: `-${gs.val}%`, lv: '+1', sh: `+${gs.val}`, '?': '?' }[gs.op] || `${gs.op}${gs.val}`;
-        const icon = gs.op === 'lv' ? this.A.icons.star : gs.op === 'sh' ? this.A.icons.u_shield : null;
+        const label = { '/': `/${gs.val}`, '+': `+${gs.val + this.gateBonus}`, pct: `-${gs.val}%`, lv: '+1', sh: `+${gs.val}`, '?': '?', g: `+${gs.val}`, k: `+${gs.val}`, h: `+${gs.val}` }[gs.op] || `${gs.op}${gs.val}`;
+        const icon = gs.op === 'lv' ? this.A.icons.star : gs.op === 'sh' ? this.A.icons.u_shield : TROOP_OF_OP[gs.op] ? this.portrait(TROOPS[TROOP_OF_OP[gs.op]].sheet[this.faction]) : null;
         const tw = label.length * 12 + (icon ? 16 : 0); const bw = tw + 20, bh = 20;
         const cy = Math.round((yA + yB) / 2) - 18 - (g.bump[i] > 0.1 ? 2 : g.bump[i] > 0 ? 1 : 0); const bx = x + 1 - (bw >> 1);
         ctx.globalAlpha = alpha;
@@ -979,9 +1034,28 @@ export class Game {
     }
   }
 
-  drawSoldier(ctx, m, img, i) {
+  // which troop type each drawn slot shows: guards in the front ranks, heavies behind them, healers at the back
+  slotKinds(n) {
+    const sp = this.mix.guard + this.mix.heavy + this.mix.healer; const out = this.kindBuf || (this.kindBuf = []); out.length = n;
+    for (let i = 0; i < n; i++) out[i] = 'base';
+    if (!sp || !this.count) return out;
+    const ord = this.slotOrder(n); const want = {}; let used = 0;
+    for (const t of TROOP_ORDER) { want[t] = this.mix[t] ? Math.max(1, Math.round(n * this.mix[t] / this.count)) : 0; used += want[t]; }
+    while (used > n) for (const t of TROOP_ORDER) if (used > n && want[t] > 1) { want[t]--; used--; }
+    let a = 0, b = n - 1;
+    for (let k = 0; k < want.guard && a <= b; k++) out[ord[a++]] = 'guard';
+    for (let k = 0; k < want.heavy && a <= b; k++) out[ord[a++]] = 'heavy';
+    for (let k = 0; k < want.healer && a <= b; k++) out[ord[b--]] = 'healer';
+    return out;
+  }
+  slotOrder(n) {   // slot indices from the front of the formation to the back (cached per size)
+    this.ordCache = this.ordCache || {}; if (this.ordCache[n]) return this.ordCache[n];
+    const pts = this.formation(n); const ord = pts.map((p, i) => i).sort((a, b) => pts[b][0] - pts[a][0]);
+    return (this.ordCache[n] = ord);
+  }
+  drawSoldier(ctx, m, img, i, atk = this.hero.atk) {
     const s = this.slots[i];
-    const a = this.state !== 'play' ? m.anims.idle : (m.anims[this.hero.atk] || m.anims.idle);
+    const a = this.state !== 'play' ? m.anims.idle : (m.anims[atk] || m.anims.idle);
     const fr = Math.floor(this.t * (this.state === 'play' ? 12 : 6) + s.seed * 3) % a.n;
     ctx.drawImage(img, fr * m.fw, a.row * m.fh, m.fw, m.fh, Math.round(s.x - m.ax), Math.round(s.y - m.ay), m.fw, m.fh);
   }
@@ -998,6 +1072,26 @@ export class Game {
     ctx.fillStyle = '#4b8cff'; ctx.fillRect(bx - w / 2 + 1, by - 1, w - 2, 16);
     ctx.fillStyle = '#1c3d7a'; ctx.fillRect(bx - 2, by + 16, 4, 3);
     drawText(ctx, label, bx, by + 1, { align: 'center', scale: 2, outline: '#0b2050' });
+    // specialists: a small portrait and number for each type in the squad
+    const sp = TROOP_ORDER.filter(t => this.mix[t] > 0);
+    if (sp.length) {
+      const cw = sp.map(t => 14 + String(this.mix[t]).length * 6); const tot = cw.reduce((a, b) => a + b, 0) + (sp.length - 1) * 2;
+      let cx = Math.round(bx - tot / 2); const cy = by - 14;
+      sp.forEach((t, i) => {
+        ctx.fillStyle = 'rgba(15,10,25,0.7)'; ctx.fillRect(cx, cy, cw[i], 12);
+        ctx.drawImage(this.portrait(TROOPS[t].sheet[this.faction]), cx + 1, cy, 12, 12);
+        drawText(ctx, String(this.mix[t]), cx + 13, cy + 3, { color: t === 'guard' ? '#9dd8ff' : t === 'heavy' ? '#ffd34d' : '#9dffb0', outline: null });
+        cx += cw[i] + 2;
+      });
+    }
+  }
+  // 16x16 head-and-shoulders crop of a character's first idle frame (for gate signs and the HUD)
+  portrait(sheet) {
+    this.portraits = this.portraits || {}; if (this.portraits[sheet]) return this.portraits[sheet];
+    const m = this.A.manifest.chars[sheet]; const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    g.drawImage(this.A.chars[sheet], Math.round(m.ax - 8), m.anims.idle.row * m.fh + Math.round(m.ay - 19), 16, 16, 0, 0, 16, 16);
+    return (this.portraits[sheet] = c);
   }
 
   drawShot(ctx, s) {

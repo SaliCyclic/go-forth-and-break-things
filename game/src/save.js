@@ -2,19 +2,27 @@
 import { FACTIONS, HEROES, CAMP } from './data.js';
 
 // ---------------- saves: 3 slots + global settings ----------------
+// Save format version. v2: 1.x releases. v3 (2.0): new town buildings (guard, heavy, healer) in save.camp.
+export const SAVE_V = 3;
+// bring an older save up to the current format (each step only adds what the next version needs)
+export function upgradeSave(s) {
+  if (s.v === 2) { s.camp = { ...emptyCamp(), ...(s.camp || {}) }; s.v = 3; }
+  return s;
+}
 export const SLOT_KEY = n => `ipp-slot-${n}`;
 export const SETTINGS_KEY = 'ipp-settings';
 export const emptyCamp = () => Object.fromEntries(Object.keys(CAMP).map(k => [k, 0]));
 export function newSave(faction) {
   const heroes = {};
   for (const id of FACTIONS[faction].heroes) heroes[id] = { u: HEROES[id].unlock === 0, m: 0 };
-  return { v: 2, faction, hero: FACTIONS[faction].heroes[0], heroes, unlocked: 1, stars: {}, coins: 0, camp: emptyCamp(), bestEndless: 0, runs: 0, created: Date.now(), stats: {}, ach: {}, daily: {}, starReward: {}, endlessTop: {}, curses: {} };
+  return { v: SAVE_V, faction, hero: FACTIONS[faction].heroes[0], heroes, unlocked: 1, stars: {}, coins: 0, camp: emptyCamp(), bestEndless: 0, runs: 0, created: Date.now(), stats: {}, ach: {}, daily: {}, starReward: {}, endlessTop: {}, curses: {} };
 }
 export function readJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 export function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
 export function loadSlot(n) {
-  const s = readJSON(SLOT_KEY(n));
-  if (!s || s.v !== 2) return null;
+  const raw = readJSON(SLOT_KEY(n));
+  if (!raw || (raw.v !== 2 && raw.v !== SAVE_V)) return null;
+  const s = upgradeSave(raw);
   const base = newSave(FACTIONS[s.faction] ? s.faction : 'us');
   const sv = { ...base, ...s, camp: { ...emptyCamp(), ...(s.camp || {}) }, heroes: { ...base.heroes, ...(s.heroes || {}) }, stats: { ...(s.stats || {}) }, ach: { ...(s.ach || {}) }, daily: { ...(s.daily || {}) } };
   // a damaged or hand-edited save must not break the game: clamp the numbers it relies on
@@ -43,7 +51,7 @@ export function decodeSave(code) {
   try {
     const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
     const s = JSON.parse(decodeURIComponent(escape(atob(b64 + '==='.slice((b64.length + 3) % 4)))));
-    return s && s.v === 2 && FACTIONS[s.faction] && HEROES[s.hero] ? s : null;
+    return s && (s.v === 2 || s.v === SAVE_V) && FACTIONS[s.faction] && HEROES[s.hero] ? upgradeSave(s) : null;
   } catch (e) { return null; }
 }
 // small HTML dialog (works in browsers, iframes and the Android WebView, unlike prompt())

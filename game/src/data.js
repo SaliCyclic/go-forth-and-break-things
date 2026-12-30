@@ -33,6 +33,23 @@ export const FACTIONS = {
   us:   { name: 'THE REALM', short: 'US',   blurb: 'HUMANS DEFEND THE LAND', foes: 'monsters', heroes: ['archer', 'lancer', 'wizard', 'priest', 'swordsman'] },
   them: { name: 'THE HORDE', short: 'THEM', blurb: 'MONSTERS RAID THE LAND', foes: 'humans',   heroes: ['orc', 'bonearcher', 'imp', 'necro', 'rider'] },
 };
+// ---- mixed squads: specialist troops, recruited at their own gates once their town building stands ----
+// power: damage share per troop (a basic troop is 1). sheet: what they look like for each side.
+export const TROOPS = {
+  guard:  { op: 'g', power: 0.4, sheet: { us: 'knight', them: 'armored_skeleton' }, name: ['GUARDS', 'BONE GUARDS'],
+            desc: 'TAKE HITS FOR THE SQUAD', gateMul: 0.6 },
+  heavy:  { op: 'k', power: 3,   sheet: { us: 'knight_templar', them: 'werebear' }, name: ['TEMPLARS', 'WEREBEARS'],
+            desc: 'HIT MUCH HARDER', gateMul: 0.3 },
+  healer: { op: 'h', power: 0.4, sheet: { us: 'priest', them: 'necromancer' }, name: ['CLERICS', 'SHAMANS'],
+            desc: 'BRING FALLEN TROOPS BACK', gateMul: 0.35 },
+};
+export const TROOP_ORDER = ['guard', 'heavy', 'healer'];
+export const TROOP_OF_OP = { g: 'guard', k: 'heavy', h: 'healer' };
+// strength of each specialist from its building level (lv >= 1 once built)
+export const guardHits = lv => 2 + Math.floor(lv / 4);          // hits a guard takes before falling
+export const heavyPower = lv => 2.5 + 0.15 * lv;                   // damage of one heavy, in basic troops
+export const healRate = lv => 0.25 + 0.03 * lv;                  // share of healers that revive one fallen troop every 2 s
+
 // optional map curses: story levels only, each adds to the coin reward
 export const CURSES = [
   { id: 'tough', name: 'IRON HIDES', desc: 'FOES +30% HEALTH', bonus: 0.3 },
@@ -285,16 +302,20 @@ export const ACHIEVEMENTS = [
   { id: 'heroes',  name: 'FULL ROSTER',   desc: 'UNLOCK ALL 5 CHAMPIONS', reward: 1000, test: s => Object.values(s.heroes).filter(h => h.u).length >= 5 },
 ];
 
-// Camp: permanent upgrades bought with coins between runs (rogue-lite meta progression)
+// Camp town: permanent upgrades bought with coins between runs (rogue-lite meta progression). Each is a building.
 export const CAMP = {
-  men:    { name: ['RECRUITS', 'SPAWN PITS'],     desc: '+3 TROOPS',     icon: 'u_men',    max: 30, base: 30 },
-  dmg:    { name: ['SHARP TIPS', 'WAR PAINT'],    desc: '+13% DAMAGE',   icon: 'u_dmg',    max: 30, base: 35 },
-  rate:   { name: ['DRILL YARD', 'BLOOD DRUMS'],  desc: '+6% ATK SPEED', icon: 'u_rate',   max: 30, base: 35 },
-  gate:   { name: ['WAR BANNERS', 'TOTEMS'],      desc: '+1 PER GATE',   icon: 'star',     max: 15, base: 60 },
-  siege:  { name: ['SIEGE TOOLS', 'RAM CREW'],    desc: '+25% VS CRATE', icon: 'w_spread', max: 15, base: 45 },
-  shield: { name: ['FIELD MEDIC', 'BONE ARMOR'],  desc: '+3 SHIELD',     icon: 'u_shield', max: 15, base: 50 },
-  quart:  { name: ['QUARTERMASTER', 'WARCHIEF'],  desc: '+1 ATTACK LV',  icon: 'w_arrow',  max: 4,  base: 400, grow: 2.6 },
-  loot:   { name: ['SCAVENGERS', 'LOOTERS'],      desc: '+10% COINS',    icon: 'coin',     max: 20, base: 80 },
+  men:    { name: ['BARRACKS', 'SPAWN PITS'],     desc: '+3 TROOPS',     icon: 'u_men',    max: 30, base: 30 },
+  dmg:    { name: ['BLACKSMITH', 'WAR FORGE'],    desc: '+13% DAMAGE',   icon: 'u_dmg',    max: 30, base: 35 },
+  rate:   { name: ['DRILL YARD', 'DRUM CIRCLE'],  desc: '+6% ATK SPEED', icon: 'u_rate',   max: 30, base: 35 },
+  gate:   { name: ['BANNER HALL', 'TOTEM HALL'],      desc: '+1 PER GATE',   icon: 'star',     max: 15, base: 60 },
+  siege:  { name: ['SIEGE WORKS', 'RAM PEN'],    desc: '+25% VS CRATE', icon: 'w_spread', max: 15, base: 45 },
+  shield: { name: ['INFIRMARY', 'BONE CARVER'],  desc: '+3 SHIELD',     icon: 'u_shield', max: 15, base: 50 },
+  quart:  { name: ['QUARTERMASTER', 'WARCHIEF HUT'],  desc: '+1 ATTACK LV',  icon: 'w_arrow',  max: 4,  base: 400, grow: 2.6 },
+  loot:   { name: ['MARKET', 'LOOT PILE'],      desc: '+10% COINS',    icon: 'coin',     max: 20, base: 80 },
+  // specialist buildings: open once you reach their level; each level adds one to every squad and makes them stronger
+  guard:  { name: ['ARMORY', 'BONEYARD'],         desc: '+1 GUARD, TOUGHER', troop: 'guard',  max: 10, base: 200, grow: 1.6, req: 8 },
+  heavy:  { name: ['STABLES', 'BEAST PENS'],      desc: '+1 HEAVY, HARDER',  troop: 'heavy',  max: 10, base: 400, grow: 1.6, req: 20 },
+  healer: { name: ['CHAPEL', 'SHAMAN HUT'],       desc: '+1 HEALER, FASTER', troop: 'healer', max: 10, base: 650, grow: 1.6, req: 35 },
 };
 export const campCost = (k, lv) => Math.round(CAMP[k].base * 1.6 * Math.pow(CAMP[k].grow || 1.41, lv));
 

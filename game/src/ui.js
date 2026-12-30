@@ -140,6 +140,7 @@ export class Button {
   constructor(x, y, w, h, label, onClick, opt = {}) { Object.assign(this, { x, y, w, h, label, onClick, ...opt }); }
   hit(px, py) { return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h; }
   draw(ctx, app) {
+    if (this.hidden) return;   // tap area only (the screen draws what it stands for)
     const pressed = app.pressBtn === this; const py = this.y + (pressed ? 1 : 0);
     if (this.disabled) ctx.globalAlpha = 0.5;
     const st = this.style || 'plain';
