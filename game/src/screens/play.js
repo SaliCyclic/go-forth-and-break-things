@@ -163,6 +163,7 @@ export const PlayFlow = {
   },
   drawToasts(ctx) {
     const tt = this.toasts[0]; if (!tt) return;
+    if (this.screen === 'game' && this.overlay === 'results') return;   // wait: the results panel and its buttons need the space
     tt.t += 1 / 60; if (tt.t > 2.6) { this.toasts.shift(); return; }
     const w = Math.max(tt.text.length, tt.sub.length) * 6 + 30, x = Math.round(W / 2 - w / 2), y = H - 40 + Math.round(Math.max(0, 0.25 - tt.t) * 80);
     hudChip(ctx, x, y, w, 26); ctx.drawImage(this.assets.icons.star, x + 4, y + 5, 16, 16);
