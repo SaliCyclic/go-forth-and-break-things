@@ -3,7 +3,7 @@
 import { H, DW, MAX_LEVEL, FACTIONS, HEROES } from '../data.js';
 import { drawText } from '../font.js';
 import { setSfx, setMusic, sfx } from '../audio.js';
-import { INK, PAL, panel, ribbon, shortNum, Button, INK_SOFT } from '../ui.js';
+import { INK, PAL, panel, ribbon, shortNum, Button, INK_SOFT, setColorblind } from '../ui.js';
 import { openLink } from '../assets.js';
 import { SLOT_KEY, newSave, writeJSON, loadSlot, encodeSave, decodeSave, codeDialog } from '../save.js';
 
@@ -40,7 +40,7 @@ export const MenuScreens = {
   // ----- options -----
   buildOptions() {
     const S = this.settings; const cx = DW / 2;
-    const row = (i, label, value, fn) => new Button(cx - 110, 34 + i * 20, 220, 18, `${label}: ${value}`, () => { fn(); this.persistSettings(); this.go('options'); }, { kind: 'tile' });
+    const row = (i, label, value, fn) => new Button(cx - 110, 30 + i * 19, 220, 17, `${label}: ${value}`, () => { fn(); this.persistSettings(); this.go('options'); }, { kind: 'tile' });
     this.buttons = [
       row(0, 'SOUND', S.sfx ? 'ON' : 'OFF', () => { S.sfx = !S.sfx; setSfx(S.sfx); }),
       row(1, 'MUSIC', S.music ? 'ON' : 'OFF', () => { S.music = !S.music; setMusic(S.music); }),
@@ -50,6 +50,7 @@ export const MenuScreens = {
       row(5, 'TUTORIAL HINTS', Object.keys(S.hints || {}).length ? 'SEEN' : 'READY', () => { S.hints = {}; }),
       row(6, 'STORY & HINT TEXT', S.bigText ? 'LARGE' : 'NORMAL', () => { S.bigText = !S.bigText; }),
       row(7, 'PERFORMANCE MODE', S.lite ? 'ON' : 'OFF', () => { S.lite = !S.lite; }),
+      row(8, 'COLORBLIND MODE', S.cb ? 'ON' : 'OFF', () => { S.cb = !S.cb; setColorblind(S.cb); }),
       new Button(4, H - 26, 76, 22, '< BACK', () => this.go('title')),
     ];
   },
@@ -152,5 +153,5 @@ export const MenuScreens = {
     drawText(ctx, 'BREAK THINGS', DW / 2, 58 + bob, { align: 'center', scale: 3, color: PAL.accent, outline: null });
     drawText(ctx, 'US OR THEM? PICK A SIDE.', DW / 2, 84 + bob, { align: 'center', color: INK_SOFT, outline: null });
   },
-  drawOptions(ctx) { ribbon(ctx, 'OPTIONS', DW / 2, 8, 2); },
+  drawOptions(ctx) { ribbon(ctx, 'OPTIONS', DW / 2, 3, 2); },
 };

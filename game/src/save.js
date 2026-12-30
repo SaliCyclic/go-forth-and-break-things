@@ -1,5 +1,5 @@
 // Saves: 3 slots + global settings, save codes, upgrades of old saves (MIT)
-import { FACTIONS, HEROES, CAMP, EXP } from './data.js';
+import { FACTIONS, HEROES, CAMP, EXP, NGP, SKINS, BANNERS, CURSE_IDS } from './data.js';
 
 // ---------------- saves: 3 slots + global settings ----------------
 // Save format version. v2: 1.x releases. v3 (2.0): new town buildings (guard, heavy, healer) in save.camp.
@@ -15,7 +15,8 @@ export const emptyCamp = () => Object.fromEntries(Object.keys(CAMP).map(k => [k,
 export function newSave(faction) {
   const heroes = {};
   for (const id of FACTIONS[faction].heroes) heroes[id] = { u: HEROES[id].unlock === 0, m: 0 };
-  return { v: SAVE_V, faction, hero: FACTIONS[faction].heroes[0], heroes, unlocked: 1, stars: {}, coins: 0, camp: emptyCamp(), bestEndless: 0, runs: 0, created: Date.now(), stats: {}, ach: {}, daily: {}, starReward: {}, endlessTop: {}, curses: {} };
+  return { v: SAVE_V, faction, hero: FACTIONS[faction].heroes[0], heroes, unlocked: 1, stars: {}, coins: 0, camp: emptyCamp(), bestEndless: 0, runs: 0, created: Date.now(), stats: {}, ach: {}, daily: {}, starReward: {}, endlessTop: {}, curses: {},
+    ng: 0, ngWins: 0, curseOk: {}, look: { skin: 'none', banner: 'classic' }, looks: { skins: {}, banners: {} } };
 }
 export function readJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 export function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
@@ -33,7 +34,14 @@ export function loadSlot(n) {
   if (!HEROES[sv.hero] || HEROES[sv.hero].faction !== sv.faction) sv.hero = FACTIONS[sv.faction].heroes[0];
   for (const k of ['stars', 'sides', 'starReward', 'endlessTop', 'curses']) if (!sv[k] || typeof sv[k] !== 'object') sv[k] = {};
   if (!sv.story || !Array.isArray(sv.story.seen)) sv.story = { seen: [] };
-  for (const k of ['rushTop', 'expTop']) if (!sv[k] || typeof sv[k] !== 'object') sv[k] = {};
+  for (const k of ['rushTop', 'expTop', 'curseOk']) if (!sv[k] || typeof sv[k] !== 'object') sv[k] = {};
+  // 2.1: New Game+, curses at the altar, cosmetics
+  sv.ng = num(sv.ng, 0, NGP.max, 0); sv.ngWins = num(sv.ngWins, 0, 1e6, 0);
+  for (const k of Object.keys(sv.curses)) if (!CURSE_IDS.has(k) || typeof sv.curses[k] !== 'boolean') delete sv.curses[k];
+  if (!sv.looks || typeof sv.looks !== 'object') sv.looks = {};
+  for (const k of ['skins', 'banners']) if (!sv.looks[k] || typeof sv.looks[k] !== 'object') sv.looks[k] = {};
+  const lk = sv.look && typeof sv.look === 'object' ? sv.look : {};
+  sv.look = { skin: SKINS.some(x => x.id === lk.skin) ? lk.skin : 'none', banner: BANNERS.some(x => x.id === lk.banner) ? lk.banner : 'classic' };
   // an expedition in progress must still make sense, or it is dropped (the player can start a new one)
   const e = sv.exp;
   if (e) {

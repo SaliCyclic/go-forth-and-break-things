@@ -17,3 +17,4 @@ const r = await pg.evaluate(async () => { const a = window.__ipp, L = [];
   a.mapSide = 1; a.mapButtons(); a.buttons.find(x => x.label === 'GO >').onClick(); L.push('gauntlet started ' + a.game.side.name);
   return L; });
 console.log(r.join('\n')); console.log('errors:', errs.join(' | ') || 'none'); await b.close(); srv.close();
+if (errs.length) process.exitCode = 1;

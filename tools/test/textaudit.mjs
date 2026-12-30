@@ -25,7 +25,14 @@ const STATES = [
   ['levels', a => a.go('levels')],
   ['map', a => a.go('map')],
   ['map-side', a => { a.go('map'); a.mapSide = 1; a.mapButtons(); }],
-  ['map-curses', a => { a.go('map'); a.mapCurses = true; a.mapButtons(); }],
+  ['altar-new', a => { a.save.unlocked = 5; a.save.stats = {}; a.save.curseOk = {}; a.save.curses = {}; a.openAltar('camp'); }],
+  ['altar-all', a => { a.save.unlocked = 70; a.save.bestEndless = 31; Object.assign(a.save.stats, { gates: 400, bosses: 40, rushWins: 1, expWins: 1 }); for (const id in a.save.heroes) a.save.heroes[id].u = true;
+    a.save.curses = { tough: true, swarm: true, glass: true, spite: true, elite: true, trick: true, shift: true }; a.openAltar('map'); }],
+  ['wardrobe', a => { a.wardSel = null; a.go('wardrobe'); }],
+  ['wardrobe-locked', a => { a.wardSel = { kind: 'skins', id: 'royal' }; a.go('wardrobe'); }],
+  ['wardrobe-buy', a => { a.wardSel = { kind: 'banners', id: 'sun' }; a.go('wardrobe'); }],
+  ['modes-ng', a => { a.save.beatGame = true; a.ngConfirm = false; a.go('modes'); }],
+  ['modes-ng-confirm', a => { a.save.beatGame = true; a.go('modes'); a.ngConfirm = true; a.buildModes(); }],
   ['story', a => { a.settings.bigText = false; a.go('map'); a.showStory(2, false); }],
   ['story-big', a => { a.settings.bigText = true; a.go('map'); a.showStory(2, false); }],
   ['records', a => { a.recHero = null; a.go('records'); }],
@@ -48,6 +55,10 @@ const STATES = [
   ['game-boss', async a => { a.settings.bigText = false; a.startGame({ level: 25 }); a.game.events = a.game.events.filter(e => e.type === 'boss'); a.game.events.forEach(e => e.d = 0); await waitFor(() => a.game.slam, 20000); }],
   ['game-draft', async a => { a.startGame({ endless: true }); a.game.offerCards(); await wait(300); }],
   ['game-pause', async a => { a.startGame({ level: 30 }); await wait(800); a.pause(); }],
+  ['game-pause-keys', async a => { a.finePointer = true; a.startGame({ level: 30 }); await wait(800); a.pause(); }],
+  ['game-curses', async a => { a.save.curses = { riddle: true, spite: true, trick: true, swarm: true, elite: true }; a.save.curseOk = { riddle: 1, spite: 1, trick: 1, swarm: 1, elite: 1 };
+    a.save.look = { skin: 'none', banner: 'classic' }; a.startGame({ level: 26 }); await waitFor(() => a.game.mines.length && a.game.gates.some(g => g.x < 330), 20000); a.save.curses = {}; }],
+  ['game-ng', async a => { a.save.ng = 2; a.startGame({ level: 12 }); await wait(1500); a.save.ng = 0; }],
   ['results-win', async a => { a.startGame({ level: 30 }); await wait(500); a.game.count = 120; a.game.state = 'won'; a.onLevelEnd(a.game, true); }],
   ['results-lose', async a => { a.startGame({ level: 30 }); await wait(500); a.game.state = 'lost'; a.onLevelEnd(a.game, false); }],
   ['results-endless', async a => { a.startGame({ endless: true }); await wait(500); a.game.endlessWave = 7; a.game.state = 'lost'; a.onLevelEnd(a.game, false); }],
@@ -55,6 +66,8 @@ const STATES = [
   ['results-exp', async a => { a.newExpedition(); a.enterStop(0, 0); await wait(500); a.game.state = 'won'; a.onLevelEnd(a.game, true); }],
   ['game-rush', async a => { a.startGame({ rush: { seed: 2 } }); await wait(2000); }],
   ['game-exp', async a => { a.newExpedition(); const e = a.save.exp; e.carry = carry(); a.enterStop(0, 0); await wait(2000); }],
+  // last: colourblind mode stays on for the rest of this page (each run turns it off again when it starts)
+  ['game-colorblind', async a => { a.go('options'); if (!a.settings.cb) a.buttons.find(b => /^COLORBLIND/.test(b.label)).onClick(); a.startGame({ level: 26 }); await waitFor(() => a.game.gates.some(g => g.x < 300), 15000); }],
 ];
 const PAGE_HELPERS = `
   window.wait = ms => new Promise(r => setTimeout(r, ms));
@@ -81,15 +94,16 @@ for (const run of runs) {
     // a few records to show
     a.save.endlessTop = { [a.save.hero]: [{ w: 31, p: 642, b: 7, d: Date.now() }, { w: 12, p: 88, b: 3, d: Date.now() }] };
     a.save.rushTop = { [a.save.hero]: [{ b: 7, t: 412, p: 999, d: Date.now() }] }; a.save.expTop = { [a.save.hero]: [{ c: 11, w: 1, p: 240, d: Date.now() }, { c: 5, w: 0, p: 61, d: Date.now() }] };
-    a.save.bestEndless = 31; a.persist(); }, run.theme);
+    a.save.bestEndless = 31; a.persist();
+    if (a.settings.cb) { a.go('options'); a.buttons.find(b => /^COLORBLIND/.test(b.label)).onClick(); } }, run.theme);
   const tag = `${run.fac}-${run.theme}-${run.vp[0]}x${run.vp[1]}`;
   for (const [name, setup] of STATES) {
     if (only && !name.includes(only)) continue;
     let st;
     try {
       st = await pg.evaluate(async ([src]) => {
-        const a = window.__ipp; a.input.bot = false; a.toasts.length = 0; a.overlay = null; a.expEvent = null; a.story = null; a.speed = 1; a.mapCurses = false; a.mapSide = null; a.campSel = null;
-        const setup = eval('(' + src + ')'); await setup(a); while (a.story && !/story/.test(src)) a.closeStory();
+        const a = window.__ipp; a.input.bot = false; a.toasts.length = 0; a.overlay = null; a.expEvent = null; a.story = null; a.speed = 1; a.mapSide = null; a.campSel = null; a.ngConfirm = false; a.finePointer = false; a.dialog && a.dialog();
+        const setup = eval('(' + src + ')'); await setup(a); while (a.story && !/showStory/.test(src)) a.closeStory();
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         const T = window.__textAudit; T.log = [];
         await new Promise(r => requestAnimationFrame(() => r()));
@@ -113,6 +127,8 @@ for (const run of runs) {
     }
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
       const p = L[i], q = L[j]; if (p.s === q.s && p.x === q.x && p.y === q.y) continue;
+      // floating gains and losses drift over the battlefield for a moment and may cross anything: not a layout fault
+      if (st.screen === 'game' && !st.overlay && (/^[+-]\d/.test(p.s) || /^[+-]\d/.test(q.s))) continue;
       const ix = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x), iy = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
       if (ix > 1 && iy > 1 && ix * iy > 0.12 * Math.min(p.w * p.h, q.w * q.h)) issues.push(`OVERLAP "${p.s}" / "${q.s}"`);
     }
@@ -127,4 +143,5 @@ for (const [name, byRun] of Object.entries(report)) {
   for (const [i, tags] of seen) console.log(`  ${i}   [${tags.length === runs.length ? 'all' : tags.join(', ')}]`);
 }
 console.log(`\n${total} findings; errors: ${[...new Set(errs)].join(' | ') || 'none'}`);
+if (total || errs.length) process.exitCode = 1;
 await b.close(); srv.close();

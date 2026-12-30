@@ -34,3 +34,4 @@ const out = await pg.evaluate(() => {
   return { ops, bad: [...new Set(bad)].slice(0, 10), guardTest };
 });
 console.log(JSON.stringify(out, null, 1)); console.log('errors:', errs.join(' | ') || 'none'); await b.close(); srv.close();
+if (errs.length || (out.bad && out.bad.length)) process.exitCode = 1;

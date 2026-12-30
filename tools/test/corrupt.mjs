@@ -23,3 +23,4 @@ for (const [i, sv] of bad.entries()) {
   console.log(i, out);
 }
 console.log('errors:', errs.join(' | ') || 'none'); await b.close(); srv.close();
+if (errs.length) process.exitCode = 1;

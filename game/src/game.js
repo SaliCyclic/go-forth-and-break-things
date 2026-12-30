@@ -1,9 +1,10 @@
 // Core gameplay (MIT). Side-scrolling: squad on the left moves up/down, fires right; world scrolls right->left.
 // Coordinates: x = screen x (progress axis), y = feet line (lateral axis, inside LANE_T..LANE_B).
-import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS, curseBonus, buildRush, buildExpFight, RUSH, TROOPS, TROOP_ORDER, TROOP_OF_OP, guardHits, heavyPower, healRate,
+import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS, curseBonus, curseCount, curseOpen, CURSES, NGP, buildRush, buildExpFight, RUSH, TROOPS, TROOP_ORDER, TROOP_OF_OP, guardHits, heavyPower, healRate,
   buildLevel, buildChunk, mulberry32, biomeOf } from './data.js';
 import { drawText, wrapText } from './font.js';
-import { hudChip, ribbon, INK, PAL } from './ui.js';
+import { hudChip, ribbon, INK, PAL, FX } from './ui.js';
+import { activeLook, skinTint, drawBanner } from './looks.js';
 import { sfx, music } from './audio.js';
 
 const PHI = 2.39996323;
@@ -29,6 +30,13 @@ function curtainFrame(kind, C, top, bot, cw, ph, flash) {
   CURTAINS.set(key, c); return c;
 }
 // colour-independent door markers drawn on every gate sign
+// gate colours: blue = good, red = bad, purple = mystery; colourblind mode uses blue / orange / grey
+export const GATE_COL = { good: { crystal: '#8fe8ff', glow: 'rgba(120,220,255,0.35)', a: '#5fcde4', b: '#2f6f9a', text: '#dff7ff', board: '#1f4f78' },
+                   bad:  { crystal: '#ff8f8f', glow: 'rgba(255,110,110,0.35)', a: '#e8606a', b: '#8a2532', text: '#ffe0e0', board: '#6a1a24' },
+                   odd:  { crystal: '#e0b0ff', glow: 'rgba(200,140,255,0.35)', a: '#b48ae8', b: '#56307a', text: '#f4e8ff', board: '#40205a' } };
+export const GATE_COL_CB = { good: { crystal: '#8fd8ff', glow: 'rgba(110,190,255,0.35)', a: '#4fa8f0', b: '#1f4f9a', text: '#e0f2ff', board: '#163e7a' },
+                      bad:  { crystal: '#ffc880', glow: 'rgba(255,170,70,0.35)', a: '#f0a040', b: '#8a4a10', text: '#fff0d8', board: '#6a3608' },
+                      odd:  { crystal: '#f0f0f0', glow: 'rgba(230,230,230,0.35)', a: '#d8d8d8', b: '#6a6a6a', text: '#ffffff', board: '#6e6e6e' } };
 const GLYPH_UP = ['...#...', '..###..', '.#####.', '#######', '..###..', '..###..', '..###..'];
 const GLYPH_DOWN = ['..###..', '..###..', '..###..', '#######', '.#####.', '..###..', '...#...'];
 const GLYPH_ODD = ['.#####.', '##...##', '....##.', '...##..', '...##..', '.......', '...##..'];
@@ -81,7 +89,18 @@ export class Game {
     this.peak = this.count;
     this.sy = LANE_MID; this.ty = LANE_MID;
     this.weapon = 'arrow'; this.wlv = 1 + camp.quart;
-    this.heroId = app.save.hero || 'archer'; this.hero = HEROES[this.heroId];
+    // curses (picked at the altar) apply to every mode but the daily challenge; locked ones are ignored
+    this.cursed = {};
+    if (!daily) for (const c of CURSES) if (app.save.curses && app.save.curses[c.id] && curseOpen(app.save, c)) this.cursed[c.id] = true;
+    this.heroId = app.save.hero || 'archer';
+    if (this.cursed.shift) {   // Shapeshifter: a random champion you have unlocked
+      const own = FACTIONS[app.save.faction].heroes.filter(id => app.save.heroes[id] && app.save.heroes[id].u);
+      if (own.length) this.heroId = own[Math.floor(Math.random() * own.length)];
+    }
+    this.hero = HEROES[this.heroId];
+    this.look = activeLook(app.save);
+    // New Game+: story levels and side quests get tougher each cycle, and pay more
+    this.ng = !(endless || daily || rush || exp) ? (app.save.ng || 0) : 0;
     this.faction = this.hero.faction; this.foes = FACTIONS[this.faction].foes;
     this.mastery = (app.save.heroes && app.save.heroes[this.heroId] && app.save.heroes[this.heroId].m) || 0;
     this.rateMul = Math.pow(1.06, camp.rate); this.dmgMul = Math.pow(1.13, camp.dmg);
@@ -117,19 +136,22 @@ export class Game {
       else if (m === 'swarm') this.hpMul = 0.7;
       else if (m === 'glass') { this.dmgMul *= 1.6; this.setCount(Math.max(3, Math.round(this.count / 2))); this.peak = this.count; }
     }
-    // map curses (story levels only): harder run, bigger purse
-    this.cursed = !special ? { ...(app.save.curses || {}) } : {};
+    if (this.ng) { this.hpMul = (this.hpMul || 1) * NGP.hp(this.ng); this.coinMul *= NGP.coins(this.ng); }
+    this.powerMul = this.ng ? NGP.power(this.ng) : 1; this.speedMul = this.ng ? NGP.speed(this.ng) : 1;
     if (this.cursed.tough) this.hpMul = (this.hpMul || 1) * 1.3;
+    if (this.cursed.glass) this.dmgMul *= 1.5;
+    this.curseN = curseCount(this.cursed); this.mines = [];
     if (this.cursed.nocrates) this.events = this.events.filter(e => e.type !== 'crate');
     if (this.cursed.half) { this.setCount(Math.max(3, Math.round(this.count / 2))); this.peak = this.count; }
     this.coinMul *= 1 + curseBonus(this.cursed);
+    this.shown = this.count; this.coinFly = []; this.coinShown = 0; this.countBump = 0;
     if (exp && exp.carry) this.applyCarry(exp.carry);
     if (exp && exp.kind === 'elite') this.hpMul = (this.hpMul || 1) * 1.15;
     this.evi = 0;
     this.decorRng = mulberry32(level * 31 + 7);
     for (let x = 0; x < W + 40; x += 26) this.addDecor(x);
     this.showBanner(rush ? 'BOSS RUSH!' : exp ? (exp.kind === 'boss' ? 'THE WARLORD' : exp.kind === 'elite' ? 'ELITE FIGHT' : 'BATTLE') : side ? side.name : daily ? 'DAILY CHALLENGE' : endless ? 'ENDLESS!' : `LEVEL ${level}`,
-      rush ? `DEFEAT ${RUSH.stages} BOSSES IN A ROW` : exp ? `EXPEDITION STOP ${exp.col + 1}` : side ? side.desc : daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : curseBonus(this.cursed) ? `CURSED: +${Math.round(curseBonus(this.cursed) * 100)}% COINS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
+      rush ? `DEFEAT ${RUSH.stages} BOSSES IN A ROW` : exp ? `EXPEDITION STOP ${exp.col + 1}` : side ? side.desc : daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.cursed.shift && this.heroId !== app.save.hero ? `SHAPESHIFTER: ${this.hero.name}` : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : curseBonus(this.cursed) ? `CURSED: +${Math.round(curseBonus(this.cursed) * 100)}% COINS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
   }
 
   get diffL() { return this.endless ? 1 + this.endlessWave * 2.6 : this.level; }
@@ -170,6 +192,7 @@ export class Game {
 
   // ------- update ---------
   update(dt, input) {
+    this.tickHud(dt);
     if (this.hitstop > 0) { this.hitstop -= dt; return; }          // brief freeze-frame (boss deaths)
     if (this.hint && this.hint.t < 1.4) dt *= 0.4;                  // first-time hints slow the action so they can be read
     if (this.hint) { this.hint.t += dt; if (this.hint.t > this.hint.dur) this.hint = null; }
@@ -191,6 +214,7 @@ export class Game {
 
     if (input.dragDy) { this.ty += input.dragDy; input.dragDy = 0; }
     if (input.up) this.ty -= 110 * dt; if (input.down) this.ty += 110 * dt;
+    if (input.padY) this.ty += input.padY * 130 * dt;
     if (input.bot) this.ty = this.botTarget();
     const ry = this.ry;
     this.ty = Math.max(LANE_T + Math.min(ry, 20) + 2, Math.min(LANE_B - Math.min(ry, 20) * 0.6, this.ty));
@@ -220,6 +244,7 @@ export class Game {
     this.updateGates(dt, ds);
     this.updateObjects(dt, ds);
     this.updateTraps(dt, ds);
+    if (this.mines.length) this.updateMines(dt, ds);
     this.updateEnemies(dt, ds);
     this.updateSlam(dt);
     this.updateHints();
@@ -252,11 +277,15 @@ export class Game {
       const n = ev.wave + 1;
       this.showBanner(this.endless ? `WAVE ${n}` : `WAVE ${n}/3`, n === 3 && !this.endless ? 'FINAL WAVE!' : 'HERE THEY COME!', 1.4);
     } else if (ev.type === 'enemies') {
-      for (const g of ev.group) {
-        const def = TIERS[g.kind]; const ros = ROSTERS[this.foes][g.kind]; const hp = def.hp * e;
-        const sheet = ros.alt && Math.random() < 0.5 ? ros.alt : ros.sheet; const sc = def.scale * (ros.scale || 1);
-        this.enemies.push({ x: (W + 26) + Math.random() * 10, y: g.x, kind: g.kind, sheet, tint: ros.tint, scale: sc, hr: this.hitR(sheet, sc),
-          hp, maxHp: hp, speed: def.speed * (0.9 + Math.random() * 0.2) * (1 + Math.min(0.6, L / 160)), power: Math.round(def.power * (1 + L / 30)), anim: Math.random() * 10, wave: ev.wave, hit: 0, coin: def.coin });
+      const cu = this.cursed, copies = cu.swarm ? 2 : 1;   // The Swarm: twice the foes at half health
+      for (const g of ev.group) for (let n = 0; n < copies; n++) {
+        const def = TIERS[g.kind]; const ros = ROSTERS[this.foes][g.kind];
+        const hp = def.hp * e * (cu.swarm ? 0.5 : 1) * (cu.elite ? 1.5 : 1);
+        const sheet = ros.alt && Math.random() < 0.5 ? ros.alt : ros.sheet; const sc = def.scale * (ros.scale || 1) * (cu.elite ? 1.1 : 1);
+        const y = copies > 1 ? Math.max(LANE_T + 4, Math.min(LANE_B - 2, g.x + (n ? 7 : -7))) : g.x;
+        this.enemies.push({ x: (W + 26) + Math.random() * 10 + n * 12, y, kind: g.kind, sheet, tint: cu.elite ? ros.tint || 'red' : ros.tint, scale: sc, hr: this.hitR(sheet, sc), elite: !!cu.elite,
+          hp, maxHp: hp, speed: def.speed * (0.9 + Math.random() * 0.2) * (1 + Math.min(0.6, L / 160)) * this.speedMul * (cu.elite ? 1.2 : 1),
+          power: Math.round(def.power * (1 + L / 30) * this.powerMul), anim: Math.random() * 10, wave: ev.wave, hit: 0, coin: def.coin * (cu.swarm ? 0.5 : 1) * (cu.elite ? 1.3 : 1) });
         this.waveAlive.set(ev.wave, (this.waveAlive.get(ev.wave) || 0) + 1);
       }
     } else if (ev.type === 'boss') {
@@ -264,7 +293,7 @@ export class Game {
       const bscale = b.scale ? b.scale * (ev.scale / (ev.mini ? 1.7 : 2.4)) : ev.scale;
       this.enemies.push({ x: (W + 26) + 40, y: LANE_MID + 12, kind: 'boss', name: b.name, sheet: b.sheet, tint: b.tint, scale: bscale, hr: this.hitR(b.sheet, bscale),
         move: ev.mini ? null : b.move, moveN: 0,
-        hp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), maxHp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), speed: ev.mini ? 11 : 8, atkT: ev.mini ? 3.2 : 2.6, power: 999, anim: 0, wave: ev.wave, hit: 0, boss: true, mini: !!ev.mini, final: !!ev.final,
+        hp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1) * (this.cursed.elite ? 1.25 : 1), maxHp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1) * (this.cursed.elite ? 1.25 : 1), speed: ev.mini ? 11 : 8, atkT: ev.mini ? 3.2 : 2.6, power: 999, anim: 0, wave: ev.wave, hit: 0, boss: true, mini: !!ev.mini, final: !!ev.final,
         coin: ev.mini ? 25 + Math.floor(L) : 60 + Math.floor(L * 2) });
       this.waveAlive.set(ev.wave, (this.waveAlive.get(ev.wave) || 0) + 1);
       if (!ev.mini && !this.rush) { music('boss'); this.app.gameCue = 'boss'; }   // the big fight gets its own track
@@ -288,7 +317,7 @@ export class Game {
       if (gs.op === '+' || TROOP_OF_OP[gs.op]) gs.val++;
       else if (gs.op === '-') { gs.val--; if (gs.val <= 0) { gs.op = '+'; gs.val = 1; } }
       else if (gs.op === 'x') { if (gs.val >= 4) { gs.acc = 0; break; } gs.val++; }
-      else if (gs.op === '/') { gs.op = 'x'; gs.val = 2; sfx.flip(); }   // a broken divider flips into a multiplier
+      else if (gs.op === '/') { if (this.cursed.nox) { gs.op = '+'; gs.val = 1; } else { gs.op = 'x'; gs.val = 2; } sfx.flip(); }   // a broken divider flips into a multiplier
       else if (gs.op === 'sh') gs.val += 2;
       else if (gs.op === 'pct') { gs.val -= 5; if (gs.val <= 0) { gs.op = '+'; gs.val = 1; } }
       g.flash[i] = 0.12; g.bump[i] = 0.2; sfx.gateTick();
@@ -303,7 +332,7 @@ export class Game {
       if (n <= 0 && !this.waveSpawning.has(w)) {
         this.waveAlive.delete(w);
         this.wave = Math.max(this.wave, w + 1);
-        if (this.endless) { this.endlessWave = Math.max(this.endlessWave, w + 1); const c = this.addCoins(10 + w * 3); this.showBanner(`WAVE ${w + 1} CLEAR`, `+${c} COINS`, 1.2); this.app.onEndlessWave?.(this); }
+        if (this.endless) { this.endlessWave = Math.max(this.endlessWave, w + 1); const c = this.addCoins(10 + w * 3, W / 2 + 24, 56); this.showBanner(`WAVE ${w + 1} CLEAR`, `+${c} COINS`, 1.2); this.app.onEndlessWave?.(this); }
         else if (this.rush) { if (w < RUSH.stages - 1) { this.showBanner(`BOSS ${w + 1} DOWN!`, 'CHOOSE A BOON', 1.1); this.pendingDraft = 0.9; } }
         else if (this.exp) { /* expedition boons come from the road, not mid-fight */ }
         else if (w < 2) this.showBanner(`WAVE ${w + 1} CLEAR!`, '', 1.1);
@@ -423,7 +452,8 @@ export class Game {
       if (this.hero.trait === 'bless' && Math.random() < 0.08 + 0.01 * this.mastery) this.shield = Math.min(60, this.shield + 1);
       if (this.hero.trait === 'leech' && !e.boss && Math.random() < 0.04 + 0.015 * this.mastery) { this.setCount(this.count + 1); if (Math.random() < 0.3) this.float(e.x, e.y - 24, '+1', '#ff8a9a'); }
       e.dead = true; e.deathT = 0; this.kills++;
-      this.addCoins(e.coin * (1 + Math.min(this.diffL, 100) / 8));
+      this.addCoins(e.coin * (1 + Math.min(this.diffL, 100) / 8), e.x, e.y - 20);
+      if (this.cursed.spite && !e.boss && this.mines.length < 8 && Math.random() < 0.22) this.mines.push({ x: e.x, y: e.y, t: 0, fuse: 1.6 });   // Spite: a bomb with a short fuse
       this.waveAlive.set(e.wave, (this.waveAlive.get(e.wave) || 1) - 1);
       if (e.boss) this.addFx('big', e.x, e.y + 4, 1); else this.addFx('puff', e.x, e.y + 2, 0.5);
       sfx.die();
@@ -450,14 +480,14 @@ export class Game {
       else { this.weapon = it.id; this.wlv = 1; this.float(x, y, WEAPONS[it.id].name, '#ffd34d'); }
       this.addFx('levelup', SQUAD_X, this.sy + 4, 1); sfx.weapon();
     } else if (it.kind === 'men') {
-      this.setCount(this.count + it.val); this.float(x, y, `+${it.val} ${this.hero.unit}`, '#7dff7a'); sfx.gateGood();
+      this.setCount(this.count + it.val); this.float(x, y, `+${it.val} ${this.hero.unit}`, FX.good); sfx.gateGood();
     } else if (it.kind === 'upgrade') {
       if (it.id === 'rate') this.rateMul *= 1.15; else if (it.id === 'dmg') this.dmgMul *= 1.2;
       else if (it.id === 'shield') this.shield = Math.min(30, this.shield + 8);
       else if (it.id === 'bomb') this.bomb();
       this.float(x, y, UPGRADES[it.id].name, '#8fe3ff'); if (it.id === 'shield') sfx.armor(); else if (it.id !== 'bomb') sfx.pickup();
     } else if (it.kind === 'coins') {
-      this.coinFloat(x, y, `+${this.addCoins(it.val)}`); sfx.coin();
+      this.coinFloat(x, y, `+${this.addCoins(it.val, x, y + 10)}`); sfx.coin();
     }
   }
 
@@ -468,7 +498,36 @@ export class Game {
     for (const en of this.enemies) if (!en.dead && en.x < W + 10) this.damageEnemy(en, en.boss ? dmg * 3 : dmg);
   }
 
-  addCoins(n) { const v = Math.round(n * this.coinMul * (this.endless ? 0.3 : 1)); this.coins += v; return v; }
+  // coins earned in the run; with a position they fly up to the counter, which counts them in as they land
+  addCoins(n, x, y) {
+    const v = Math.round(n * this.coinMul * (this.endless ? 0.3 : 1)); this.coins += v;
+    if (v <= 0) return v;
+    if (x === undefined || this.coinFly.length > 60 || this.app.speed > 1) { this.coinShown += v; return v; }
+    const k = Math.max(1, Math.min(this.lite ? 1 : 5, Math.round(Math.sqrt(v) / 2)));
+    for (let i = 0; i < k; i++) {
+      const share = Math.floor(v / k) + (i < v % k ? 1 : 0);
+      this.coinFly.push({ x0: x + (Math.random() - 0.5) * 10, y0: y + (Math.random() - 0.5) * 8, t: -i * 0.06, dur: 0.5 + Math.random() * 0.15, v: share, bend: (Math.random() - 0.5) * 60 });
+    }
+    return v;
+  }
+  // squad number and coin counter catch up smoothly; runs every frame, also during drafts and freeze-frames
+  tickHud(dt) {
+    const d = this.count - this.shown;
+    if (d) { const step = Math.sign(d) * Math.max(1, Math.abs(d) * dt * 6); this.shown = Math.abs(step) >= Math.abs(d) ? this.count : this.shown + step; this.countBump = d > 0 ? 0.18 : -0.18; }
+    else if (this.countBump) this.countBump = Math.sign(this.countBump) * Math.max(0, Math.abs(this.countBump) - dt);
+    for (const c of this.coinFly) { c.t += dt; if (c.t >= c.dur && !c.done) { c.done = true; this.coinShown += c.v; this.coinBump = 0.12; } }
+    this.coinFly = this.coinFly.filter(c => !c.done);
+    if (this.coinBump) this.coinBump = Math.max(0, this.coinBump - dt);
+  }
+  drawCoinFly(ctx) {
+    const tx = W - 77, ty = 6, ic = this.A.icons.coin;
+    for (const c of this.coinFly) {
+      if (c.t < 0) continue; const p = c.t / c.dur, e = p * p * (3 - 2 * p);   // ease in-out along a curve
+      const mx = (c.x0 + tx) / 2 + c.bend, my = Math.min(c.y0, ty) - 30;
+      const x = (1 - e) * (1 - e) * c.x0 + 2 * (1 - e) * e * mx + e * e * tx, y = (1 - e) * (1 - e) * c.y0 + 2 * (1 - e) * e * my + e * e * ty;
+      const sz = Math.round(10 - 3 * e); ctx.drawImage(ic, Math.round(x - sz / 2), Math.round(y - sz / 2), sz, sz);
+    }
+  }
   // Change the squad size. New troops are basic ones unless scale is set (a x gate grows every troop type);
   // losses come out of every type in proportion.
   setCount(n, scale = false) {
@@ -486,12 +545,15 @@ export class Game {
   get power() { return this.basics + this.mix.guard * TROOPS.guard.power + this.mix.heavy * heavyPower(this.troopLv.heavy) + this.mix.healer * TROOPS.healer.power; }
   // a '+' gate side can turn into a gate for a specialist the player has unlocked
   mixGate(gs) {
+    // Slow Growth: an x gate becomes a + gate worth a bit over half of what it would have given (squad grows, but slower)
+    if (this.cursed.nox && gs.op === 'x') gs = { op: '+', val: Math.max(4 + Math.floor(this.diffL / 4), Math.round(this.count * (gs.val - 1) * 0.6)) };
     if (gs.op !== '+' || !this.troopTypes.length || this.mixRng() >= 0.28) return { ...gs, acc: 0 };
     const t = this.troopTypes[Math.floor(this.mixRng() * this.troopTypes.length)];
     return { op: TROOPS[t].op, val: Math.max(1, Math.round(gs.val * TROOPS[t].gateMul)), acc: 0 };
   }
 
   offerCards() {
+    if (this.cursed.lean) return;   // Lean Times: no boon choices
     this.banner = null; this.hint = null;   // the boon cards need the screen to themselves
     const pool = CARDS.slice(); const pick = [];
     for (let i = 0; i < 3 && pool.length; i++) {
@@ -540,6 +602,7 @@ export class Game {
       const hit = this.floats.find(o => Math.abs(o.x - f.x) < (o.text.length + f.text.length) * 3 + 12 && Math.abs(o.y - f.y) < 13);
       if (!hit) break; f.y = hit.y - 14;
     }
+    if (f.y < 44) f.y = 44;   // never stack up into the HUD chips
     this.floats.push(f);
   }
   float(x, y, text, color = '#fff') { this.pushFloat({ x, y, text, color, t: 0 }); }
@@ -549,6 +612,10 @@ export class Game {
   updateGates(dt, ds) {
     for (const g of this.gates) {
       if (!g.done) for (let k = 0; k < 2; k++) if (g.sides[k].burn) { g.sides[k].burn = Math.max(0, g.sides[k].burn - dt * 0.5); this.chargeGate(g, k, this.dps * 0.12 * dt); }
+      if (this.cursed.trick && !g.done && !g.trickT && g.x - SQUAD_X < 125) {   // Trickster: some gates swap their doors once
+        g.trickT = 1; if (Math.random() < 0.4) { g.sides.reverse(); g.flash = [0.3, 0.3]; g.bump = [0.3, 0.3]; g.swapT = 0.8; sfx.flip(); }
+      }
+      if (g.swapT) g.swapT = Math.max(0, g.swapT - dt);
       g.x -= ds; g.flash[0] = Math.max(0, g.flash[0] - dt); g.flash[1] = Math.max(0, g.flash[1] - dt); g.bump[0] = Math.max(0, g.bump[0] - dt); g.bump[1] = Math.max(0, g.bump[1] - dt);
       if (!g.done && g.x <= SQUAD_X + 4) {
         g.done = true; g.passT = 0;
@@ -556,7 +623,7 @@ export class Game {
         const before = this.count; this.run.gates++;
         let op = gs.op, val = gs.val, label = null;
         if (op === '?') {   // mystery door: rolled when you walk through
-          const r = Math.random(); if (r < 0.4) { op = 'x'; val = 2; label = 'MYSTERY: x2!'; } else if (r < 0.75) { op = '+'; val = 5 + Math.floor(this.diffL / 4); label = `MYSTERY: +${val}`; }
+          const r = Math.random(); if (r < 0.4 && !this.cursed.nox) { op = 'x'; val = 2; label = 'MYSTERY: x2!'; } else if (r < 0.75) { op = '+'; val = 5 + Math.floor(this.diffL / 4); label = `MYSTERY: +${val}`; }
           else { op = 'pct'; val = 30; label = 'MYSTERY: -30%'; }
         }
         if (op === '+') this.setCount(this.count + val + this.gateBonus); else if (op === '-') this.setCount(this.count - val);
@@ -569,8 +636,8 @@ export class Game {
         if (diff < 0 && this.hero.trait === 'leech') { const back = Math.floor(-diff / 2); if (back > 0) { this.setCount(this.count + back); label = `-${-diff} (${back} RISE)`; diff = this.count - before; } }
         if (this.hero.trait === 'bless' && (diff > 0 || op === 'lv' || op === 'sh')) this.shield = Math.min(60, this.shield + 3 + this.mastery);
         const good = diff > 0 || (diff === 0 && (op === 'lv' || op === 'sh'));
-        if (good) { sfx.gateGood(gs.op === '?' ? '?' : op); this.float(SQUAD_X + 30, this.sy - 40, label || `+${diff}`, '#7dff7a'); this.app.vibrate(18); }
-        else { sfx.gateBad(); this.float(SQUAD_X + 30, this.sy - 40, label || `${diff}`, '#ff5a5a'); this.shake = 3; this.app.vibrate([30, 40, 30]); }
+        if (good) { sfx.gateGood(gs.op === '?' ? '?' : op); this.float(SQUAD_X + 30, this.sy - 40, label || `+${diff}`, FX.good); this.app.vibrate(18); }
+        else { sfx.gateBad(); this.float(SQUAD_X + 30, this.sy - 40, label || `${diff}`, FX.bad); this.shake = 3; this.app.vibrate([30, 40, 30]); }
         if (good) this.addFx('star', SQUAD_X, this.sy - 12, 1); else this.addFx('bad', SQUAD_X, this.sy - 10, 0.5);
       }
       if (g.done) g.passT += dt;
@@ -606,15 +673,37 @@ export class Game {
     this.traps = this.traps.filter(t => t.x + t.len > -10);
   }
 
+  // Spite curse: bombs left by fallen foes go off after a short fuse; troops in the blast fall
+  updateMines(dt, ds) {
+    for (const m of this.mines) {
+      m.x -= ds * 0.5; m.t += dt;
+      if (m.t >= m.fuse) {
+        m.done = true; this.addFx('boom', m.x, m.y + 2, 0.8); sfx.bomb();
+        const dx = (m.x - SQUAD_X) / (this.rx + 16), dy = (m.y - this.sy) / (this.ry + 12);
+        if (dx * dx + dy * dy < 1 && this.state === 'play') { this.loseMen(1 + Math.floor(this.diffL / 20), m.x + 10, m.y - 30); this.shake = Math.max(this.shake, 3); }
+      }
+    }
+    this.mines = this.mines.filter(m => !m.done && m.x > -20);
+  }
+  drawMine(ctx, m) {
+    const x = Math.round(m.x), y = Math.round(m.y) - 4, warn = m.fuse - m.t < 0.6;
+    if (warn) { ctx.strokeStyle = FX.bad; ctx.globalAlpha = 0.5 + 0.4 * Math.sin(m.t * 30); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x, y + 4, 16, 8, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    ctx.fillStyle = '#140c08'; ctx.fillRect(x - 4, y - 3, 8, 7); ctx.fillRect(x - 3, y - 4, 6, 9);
+    ctx.fillStyle = '#3a3440'; ctx.fillRect(x - 3, y - 3, 6, 7); ctx.fillStyle = '#6a6474'; ctx.fillRect(x - 2, y - 2, 2, 2);
+    ctx.fillStyle = '#8a5a34'; ctx.fillRect(x + 1, y - 6, 1, 3);
+    ctx.fillStyle = (Math.floor(m.t * (warn ? 16 : 6)) & 1) ? '#ffe070' : FX.bad; ctx.fillRect(x + 1, y - 7, 2, 2);
+  }
+
   // healers bring fallen troops back as basic ones, every 2 seconds
   updateHealers(dt) {
     if (!this.mix.healer || !this.fallen || this.count <= 0) return;
     this.healT += dt; if (this.healT < 2) return; this.healT = 0;
     const n = Math.min(this.fallen, Math.max(1, Math.round(this.mix.healer * healRate(this.troopLv.healer))));
     this.fallen -= n; this.setCount(this.count + n);
-    this.float(SQUAD_X + 20, this.sy - 44, `+${n} HEALED`, '#9dffb0'); this.addFx('levelup', SQUAD_X, this.sy + 4, 0.6); sfx.heal();
+    this.float(SQUAD_X + 20, this.sy - 44, `+${n} HEALED`, FX.heal); this.addFx('levelup', SQUAD_X, this.sy + 4, 0.6); sfx.heal();
   }
   loseMen(n, x, y, quiet) {
+    if (this.cursed.glass) n *= 2;   // Glass Cannon: every hit costs twice
     if (this.shield > 0) { const s = Math.min(this.shield, n); this.shield -= s; n -= s; sfx.parry(); if (!this.fx.some(f => f.k === 'shield')) this.addFx('shield', SQUAD_X, this.sy + 6, 1); if (n <= 0) return; }
     let blocked = 0; const start = this.count;
     if (this.mix.guard > 0) {   // guards stand in front: each one takes several hits before it falls
@@ -638,7 +727,7 @@ export class Game {
         const p = this.slots[Math.floor(Math.random() * this.slots.length)] || { x: SQUAD_X, y: this.sy };
         this.addFx('hit', p.x, p.y - 8, 0.5);
       }
-      if (!quiet || lost > 1) this.float(x, y, `-${lost}`, '#ff5a5a');
+      if (!quiet || lost > 1) this.float(x, y, `-${lost}`, FX.bad);
     }
   }
 
@@ -827,6 +916,7 @@ export class Game {
     }
     for (const g of this.gates) this.drawGate(ctx, g, 0);
     if (this.slam) this.drawSlam(ctx);
+    for (const m of this.mines) this.drawMine(ctx, m);
     // depth-sorted entities
     const list = [];
     for (const o of this.objects) list.push([o.y, 0, o]);
@@ -834,14 +924,16 @@ export class Game {
     const n = Math.min(this.count, this.lite ? 45 : MAX_DRAWN);
     this.layoutSquad(n);
     this.slots.forEach((s, i) => list.push([s.y, 2, i]));
+    if (this.look.banner !== 'none' && this.count > 0) list.push([this.sy - this.ry * 0.35, 3, null]);   // the squad's banner, carried mid-column
     list.sort((a, b) => a[0] - b[0]);
     const kinds = this.slotKinds(n);
-    const look = { base: [A.manifest.chars[this.hero.sheet], A.sheet(this.hero.sheet), this.hero.atk] };
+    const skin = skinTint(this.look.skin); const look = { base: [A.manifest.chars[this.hero.sheet], A.sheet(this.hero.sheet, skin), this.hero.atk] };
     for (const t of TROOP_ORDER) if (this.mix[t]) {   // a specialist that shares the hero's look gets a pale tint so you can tell them apart
-      const sh = TROOPS[t].sheet[this.faction]; look[t] = [A.manifest.chars[sh], A.sheet(sh, sh === this.hero.sheet ? 'ghost' : null), 'atk1']; }
+      const sh = TROOPS[t].sheet[this.faction]; look[t] = [A.manifest.chars[sh], A.sheet(sh, sh === this.hero.sheet && skin !== 'ghost' ? 'ghost' : null), 'atk1']; }
     for (const [, k, o] of list) {
       if (k === 0) this.drawObject(ctx, o);
       else if (k === 1) this.drawEnemy(ctx, o);
+      else if (k === 3) drawBanner(ctx, this.look.banner, Math.round(SQUAD_X - this.rx * 0.45), Math.round(this.sy - this.ry * 0.35), this.faction, this.t);
       else { const L = look[kinds[o]] || look.base; this.drawSoldier(ctx, L[0], L[1], o, L[2]); }
     }
     for (const s of this.shots) this.drawShot(ctx, s);
@@ -942,10 +1034,10 @@ export class Game {
   drawGate(ctx, g, pass) {
     // pass 0: posts + curtains (behind units); pass 1: signs (on top)
     const x = Math.round(g.x);
-    const COL = { good: { crystal: '#8fe8ff', glow: 'rgba(120,220,255,0.35)', a: '#5fcde4', b: '#2f6f9a', text: '#dff7ff', board: '#1f4f78' },
-                  bad:  { crystal: '#ff8f8f', glow: 'rgba(255,110,110,0.35)', a: '#e8606a', b: '#8a2532', text: '#ffe0e0', board: '#6a1a24' },
-                  odd:  { crystal: '#e0b0ff', glow: 'rgba(200,140,255,0.35)', a: '#b48ae8', b: '#56307a', text: '#f4e8ff', board: '#40205a' } };
-    const pal = gs => gs.op === '?' ? COL.odd : Game.goodOp(gs.op) ? COL.good : COL.bad;
+    const COL = FX.cb ? GATE_COL_CB : GATE_COL;
+    // Riddles curse: the signs show only '?' until the squad is close enough to still switch doors
+    const hidden = this.cursed.riddle && !g.done && g.x - SQUAD_X > 115;
+    const pal = gs => hidden || gs.op === '?' ? COL.odd : Game.goodOp(gs.op) ? COL.good : COL.bad;
     const posts = [LANE_T - 6, LANE_MID, LANE_B + 3];
     if (pass === 0) {
       const lc = (i) => pal(g.sides[i]);
@@ -955,7 +1047,7 @@ export class Game {
       this.drawGatePost(ctx, x + 1, posts[2], lc(1).crystal, lc(1).glow);
     }
     for (let i = 0; i < 2; i++) {
-      const gs = g.sides[i]; const good = Game.goodOp(gs.op); const C = pal(gs); const odd = gs.op === '?';
+      const gs = g.sides[i]; const good = !hidden && Game.goodOp(gs.op); const C = pal(gs); const odd = hidden || gs.op === '?';
       const yA = posts[i], yB = posts[i + 1];
       const committed = !g.done && g.lock !== undefined && (this.sy < LANE_MID ? 0 : 1) !== i;
       const rejected = (g.done && g.chosen !== i) || committed;
@@ -971,8 +1063,8 @@ export class Game {
         ctx.globalAlpha = 1;
       } else {
         // hanging wooden sign with the value, roped to the curtain top
-        const label = { '/': `/${gs.val}`, '+': `+${gs.val + this.gateBonus}`, pct: `-${gs.val}%`, lv: '+1', sh: `+${gs.val}`, '?': '?', g: `+${gs.val}`, k: `+${gs.val}`, h: `+${gs.val}` }[gs.op] || `${gs.op}${gs.val}`;
-        const icon = gs.op === 'lv' ? this.A.icons.star : gs.op === 'sh' ? this.A.icons.u_shield : TROOP_OF_OP[gs.op] ? this.portrait(TROOPS[TROOP_OF_OP[gs.op]].sheet[this.faction]) : null;
+        const label = hidden ? '?' : { '/': `/${gs.val}`, '+': `+${gs.val + this.gateBonus}`, pct: `-${gs.val}%`, lv: '+1', sh: `+${gs.val}`, '?': '?', g: `+${gs.val}`, k: `+${gs.val}`, h: `+${gs.val}` }[gs.op] || `${gs.op}${gs.val}`;
+        const icon = hidden ? null : gs.op === 'lv' ? this.A.icons.star : gs.op === 'sh' ? this.A.icons.u_shield : TROOP_OF_OP[gs.op] ? this.portrait(TROOPS[TROOP_OF_OP[gs.op]].sheet[this.faction]) : null;
         const tw = label.length * 12 + (icon ? 16 : 0); const bw = tw + 20, bh = 20;
         const cy = Math.round((yA + yB) / 2) - 18 - (g.bump[i] > 0.1 ? 2 : g.bump[i] > 0 ? 1 : 0); const bx = x + 1 - (bw >> 1);
         ctx.globalAlpha = alpha;
@@ -996,12 +1088,13 @@ export class Game {
         for (let r = 0; r < 7; r++) for (let k = 0; k < 7; k++) if (glyph[r][k] === '#') { ctx.fillStyle = '#140c08'; ctx.fillRect(gx + k + 1, gy + r + 1, 1, 1); }
         ctx.fillStyle = C.text;
         for (let r = 0; r < 7; r++) for (let k = 0; k < 7; k++) if (glyph[r][k] === '#') ctx.fillRect(gx + k, gy + r, 1, 1);
-        if (!g.done && Game.chargeable(gs)) {
+        if (!g.done && !hidden && Game.chargeable(gs)) {
           // charge bar: fills as shots hit this door; when full the door improves
           const p = Math.min(1, gs.acc / this.gateStep(g, gs)); const pw = bw - 2;
           ctx.fillStyle = '#140c08'; ctx.fillRect(bx + 1, cy + bh + 1, pw, 3);
           ctx.fillStyle = '#e8c85a'; ctx.fillRect(bx + 1, cy + bh + 2, Math.round((pw) * p), 1);
         }
+        if (g.swapT) drawText(ctx, 'SWAP!', x + 1, cy - 14, { align: 'center', color: '#ffe070' });
         if (rejected) {
           ctx.fillStyle = 'rgba(30,15,10,0.8)';
           for (let k = -7; k <= 7; k++) { ctx.fillRect(x + 1 + k, cy + 10 + k * 0.6, 2, 2); ctx.fillRect(x + 1 + k, cy + 10 - k * 0.6, 2, 2); }
@@ -1099,11 +1192,11 @@ export class Game {
       ctx.strokeStyle = `rgba(140,220,255,${0.45 + 0.2 * Math.sin(this.t * 8)})`; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(SQUAD_X, Math.round(this.sy - 8), this.rx + 10, this.ry + 14, 0, 0, Math.PI * 2); ctx.stroke();
     }
-    const label = String(this.count);
-    const bx = SQUAD_X, by = Math.max(42, Math.round(this.sy - this.ry - 42));
+    const label = String(Math.round(this.shown));
+    const bx = SQUAD_X, by = Math.max(42, Math.round(this.sy - this.ry - 42)) - (this.countBump > 0.08 ? 1 : 0);
     const w = label.length * 12 + 8;
     ctx.fillStyle = '#1c3d7a'; ctx.fillRect(bx - w / 2, by - 2, w, 18);
-    ctx.fillStyle = '#4b8cff'; ctx.fillRect(bx - w / 2 + 1, by - 1, w - 2, 16);
+    ctx.fillStyle = this.countBump > 0 ? '#7ab0ff' : this.countBump < 0 ? (FX.cb ? '#d0802a' : '#c84a5a') : '#4b8cff'; ctx.fillRect(bx - w / 2 + 1, by - 1, w - 2, 16);
     ctx.fillStyle = '#1c3d7a'; ctx.fillRect(bx - 2, by + 16, 4, 3);
     drawText(ctx, label, bx, by + 1, { align: 'center', scale: 2, outline: '#0b2050' });
     // specialists: a small portrait and number for each type in the squad
@@ -1198,10 +1291,11 @@ export class Game {
     const A = this.A;
     // paper strip HUD (matches menus)
     ctx.fillStyle = PAL.hudEdge; ctx.fillRect(0, 0, W, 14); ctx.fillStyle = PAL.hud; ctx.fillRect(0, 0, W, 13);
-    drawText(ctx, this.endless ? `ENDLESS  WAVE ${this.endlessWave + 1}` : this.rush ? `BOSS RUSH  ${Math.min(RUSH.stages, (this.rushStage || 0) + 1)}/${RUSH.stages}` : this.exp ? `EXPEDITION  STOP ${this.exp.col + 1}` : `LEVEL ${this.level}`, 4, 3, { color: INK, outline: null });
+    drawText(ctx, this.endless ? `ENDLESS  WAVE ${this.endlessWave + 1}` : this.rush ? `BOSS RUSH  ${Math.min(RUSH.stages, (this.rushStage || 0) + 1)}/${RUSH.stages}` : this.exp ? `EXPEDITION  STOP ${this.exp.col + 1}` : `${this.ng ? `NG+${this.ng}  ` : ''}LEVEL ${this.level}`, 4, 3, { color: INK, outline: null });
     if (!this.endless) this.drawProgress(ctx);
-    ctx.drawImage(A.icons.coin, W - 82, 1, 11, 11);
-    drawText(ctx, this.app.save.coins + (this.banked ? 0 : this.coins), W - 68, 3, { color: PAL.gold, outline: null });
+    const cb = this.coinBump ? 1 : 0;
+    ctx.drawImage(A.icons.coin, W - 82, 1 - cb, 11, 11);
+    drawText(ctx, this.app.save.coins + (this.banked ? 0 : this.coinShown), W - 68, 3 - cb, { color: PAL.gold, outline: null });
     ctx.fillStyle = PAL.tagFill; ctx.fillRect(W - 18, 1, 17, 11); ctx.fillStyle = PAL.tagText; ctx.fillRect(W - 13, 3, 2, 7); ctx.fillRect(W - 8, 3, 2, 7);
     const boss = this.enemies.find(e => e.boss && !e.dead);
     if (boss) {
@@ -1229,5 +1323,6 @@ export class Game {
       ribbon(ctx, b.text, cx, 44, 2);
       ctx.globalAlpha = 1;
     }
+    this.drawCoinFly(ctx);
   }
 }

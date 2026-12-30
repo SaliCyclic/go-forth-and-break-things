@@ -1,6 +1,6 @@
 // Starting runs, boon drafts, results, achievements (MIT). Methods mixed into App (see main.js).
 
-import { W, H, DW, MAX_LEVEL, dailyInfo, ACHIEVEMENTS, RUSH, EXP } from '../data.js';
+import { W, H, DW, MAX_LEVEL, dailyInfo, ACHIEVEMENTS, RUSH, EXP, CURSES, SKINS, BANNERS, progress } from '../data.js';
 import { Game } from '../game.js';
 import { drawText } from '../font.js';
 import { initAudio, setLoop, sfx, setMusicChapter, music } from '../audio.js';
@@ -11,7 +11,7 @@ export const PlayFlow = {
 
   startGame(opts) {
     if (this.save && this.save.mapWalk && !this.save.mapWalk.clear) this.save.mapWalk = null;
-    if (opts.daily === true) { const d = dailyInfo(); opts = { level: Math.max(3, Math.min(this.save.unlocked, MAX_LEVEL)), daily: d }; }
+    if (opts.daily === true) { const d = dailyInfo(); opts = { level: Math.max(3, Math.min(progress(this.save), MAX_LEVEL)), daily: d }; }
     initAudio(); setLoop('amb', null); setLoop('walk', null);
     this.applyTheme();
     this.save.runs = (this.save.runs || 0) + 1;
@@ -43,6 +43,7 @@ export const PlayFlow = {
     add('kills', game.kills); add(won ? 'wins' : 'losses', 1); add('gates', game.run.gates); add('crates', game.run.crates);
     add('bosses', game.run.bosses); add('dodges', game.run.dodges); add('coins', game.coins); add('time', Math.round(game.t));
     st.bestSquad = Math.max(st.bestSquad || 0, game.peak);
+    if (won && game.curseN) st.mostCurses = Math.max(st.mostCurses || 0, game.curseN);
     let dailyBonus = 0, endlessRank = 0, rush = null, exp = null;
     if (game.rush) {
       const beaten = game.run.bosses; if (won) add('rushWins', 1);
@@ -72,11 +73,11 @@ export const PlayFlow = {
       const was = this.save.unlocked;
       this.save.unlocked = Math.max(this.save.unlocked, Math.min(MAX_LEVEL, game.level + 1));
       if (this.save.unlocked > was) this.save.mapWalk = { from: game.level, to: this.save.unlocked, clear: game.level % 20 === 0 };
-      if (game.level >= MAX_LEVEL) this.save.beatGame = true;
+      if (game.level >= MAX_LEVEL) { this.save.beatGame = true; if (game.ng) this.save.ngWins = (this.save.ngWins || 0) + 1; }
     }
     this.checkAch();
     this.persist();
-    this.result = { won, rush, exp, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, endlessRank, stars: game.stars, kills: game.kills, waveReached: game.wave };
+    this.result = { won, rush, exp, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, heroId: game.heroId, look: { ...game.look }, curses: Object.keys(game.cursed || {}), ng: game.ng || 0, peak: game.peak, time: Math.round(game.t), beat: won && !game.daily && !game.endless && !game.rush && !game.exp && !game.side && game.level >= MAX_LEVEL, endless: game.endless, wave: game.endlessWave, endlessRank, stars: game.stars, kills: game.kills, waveReached: game.wave };
     if (window.__ippResults) window.__ippResults.push({ ...this.result, count: game.count, t: game.t, cards: game.cardsTaken });
     music(won ? 'victory' : 'defeat'); this.gameCue = won ? 'victory' : 'defeat';
     const g = this.game;   // only for this run: a quick restart must not get the last run's results over it
@@ -95,7 +96,9 @@ export const PlayFlow = {
     else if (r.won && !r.daily && r.level % 20 === 0) b.push(new Button(cx - 112, 168, 104, 22, 'MAP >', () => this.go('map'), { style: 'go' }));
     else if (r.won && !r.daily && r.level < MAX_LEVEL) b.push(new Button(cx - 112, 168, 104, 22, 'NEXT', () => this.startGame({ level: r.level + 1 }), { style: 'go' }));
     else b.push(new Button(cx - 112, 168, 104, 22, 'RETRY', () => this.startGame(r.daily ? { daily: true } : this.lastOpts), { style: 'go' }));
-    b.push(new Button(cx + 8, 168, 104, 22, 'CAMP', () => this.go('camp'), { icon: this.assets.icons.u_dmg }));
+    b[0].x = cx - 116; b[0].w = 92;
+    b.push(new Button(cx - 22, 168, 44, 22, 'SHARE', () => this.shareResult(), { kind: 'tile' }));
+    b.push(new Button(cx + 24, 168, 92, 22, 'CAMP', () => this.go('camp'), { icon: this.assets.icons.u_dmg }));
     this.buttons = b;
     if (this.input.bot && params.has('chain') && r.won && !r.endless && r.level < MAX_LEVEL) setTimeout(() => this.startGame({ level: r.level + 1 }), 30);
   },
@@ -120,7 +123,7 @@ export const PlayFlow = {
     const line = (t, c = INK) => { drawText(ctx, t, DW / 2, y, { align: 'center', color: c, outline: null }); y += 12; };
     if (r.rush) { line(`BOSSES DEFEATED: ${r.rush.beaten}/${RUSH.stages}`); if (r.rush.rank) line(`TOP 5 FOR THIS CHAMPION: #${r.rush.rank}`, PAL.good); }
     else if (r.exp && r.exp.over) { line(r.won ? 'THE WARLORD IS BEATEN!' : `THE EXPEDITION ENDS AT STOP ${r.exp.stops}/${EXP.cols}`); line(`EXPEDITION REWARD +${r.exp.reward}`, PAL.good); }
-    else if (r.exp) { line(`STOP CLEARED: +${r.exp.supplies} SUPPLIES`); if (r.exp.boon) line('ELITE BEATEN: A BOON WAITS ON THE ROAD', PAL.good); }
+    else if (r.exp) { line(`STOP CLEARED: +${r.exp.supplies} SUPPLIES`); if (r.exp.boon) line('ELITE BEATEN: A BOON WAITS ON THE ROAD', PAL.good); if (r.exp.capped) line(`${r.exp.capped} TROOPS MARCH ON (ROAD LIMIT)`, INK_SOFT); }
     else if (r.endless) { line(`WAVES SURVIVED: ${r.wave}`); line(`BEST: ${this.save.bestEndless}`, PAL.accent); if (r.endlessRank) line(`TOP 5 FOR THIS CHAMPION: #${r.endlessRank}`, PAL.good); }
     else line(`${r.side ? r.side.name : 'LEVEL ' + r.level}  ${r.won ? 'CLEARED' : `FELL ON WAVE ${Math.min(3, r.waveReached + 1)}/3`}`);
     line(`ENEMIES SLAIN: ${r.kills}`, INK_SOFT);
@@ -136,10 +139,22 @@ export const PlayFlow = {
       if (!r.daily && !r.endless && this.save.rally) line(`NEXT TRY: RALLY +${7 * Math.min(8, this.save.rally.n)}% DAMAGE`, PAL.good);
       if (best) line(`NEXT: ${best.name} FOR ${shortNum(best.cost)}`, best.cost <= this.save.coins ? PAL.good : INK_SOFT);
     }
+    if (r.beat) line(this.save.ng < 9 ? 'NEW GAME+ IS OPEN IN GAME MODES' : 'THE LAST NEW GAME+ IS BEATEN!', PAL.accent);
   },
   // ----- achievements, records -----
   checkAch() {
     const sv = this.save; if (!sv) return; sv.ach = sv.ach || {}; sv.stats = sv.stats || {};
+    // curses and looks, once earned, stay open (New Game+ resets the map, not what you won); several at once get one toast
+    sv.curseOk = sv.curseOk || {}; sv.looks = sv.looks || { skins: {}, banners: {} };
+    const fresh = [];
+    for (const c of CURSES) if (c.test && !sv.curseOk[c.id] && c.test(sv)) { sv.curseOk[c.id] = 1; fresh.push({ text: `CURSE UNLOCKED: ${c.name}`, sub: 'SWITCH IT ON AT THE ALTAR IN CAMP' }); }
+    for (const [kind, list] of [['skins', SKINS], ['banners', BANNERS]]) for (const it of list) if (it.test && !sv.looks[kind][it.id] && it.test(sv)) {
+      sv.looks[kind][it.id] = 1; fresh.push({ text: `NEW ${kind === 'skins' ? 'COLOR' : 'BANNER'}: ${it.name}`, sub: 'WEAR IT FROM THE WARDROBE' });
+    }
+    if (sv.runs > 0 && fresh.length) {
+      if (fresh.length <= 2) for (const f of fresh) this.toasts.push({ ...f, t: 0 });
+      else this.toasts.push({ text: `${fresh.length} NEW CURSES AND LOOKS`, sub: 'SEE THE ALTAR AND THE WARDROBE', t: 0 });
+    }
     for (const a of ACHIEVEMENTS) if (!sv.ach[a.id] && a.test(sv)) {
       sv.ach[a.id] = Date.now(); sv.coins += a.reward;
       this.toasts.push({ text: `ACHIEVEMENT: ${a.name}`, sub: a.reward ? `+${a.reward} COINS` : a.desc, t: 0 });

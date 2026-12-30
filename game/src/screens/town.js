@@ -53,6 +53,7 @@ export const TownScreen = {
     const dly = dailyInfo(); const doneToday = this.save.daily && this.save.daily.won === dly.key;
     b.push(new Button(4, 76, 74, 22, doneToday ? 'DAILY OK' : 'DAILY', () => this.startGame({ daily: true })));
     b.push(new Button(80, 76, 74, 22, 'RECORDS', () => { this.recHero = null; this.go('records'); }));
+    b.push(new Button(80, 100, 74, 18, 'CURSES', () => this.openAltar('camp'), { kind: 'tile', fill: Object.keys(this.save.curses || {}).length ? PAL.boss : PAL.fill, edgeC: Object.keys(this.save.curses || {}).length ? PAL.bossEdge : PAL.edge }));
     b.push(new Button(4, 100, 74, 18, '< SAVES', () => { this.save = null; this.slot = 0; this.go('slots'); }));
     // the upgrade button for the selected building
     const k = this.campSel;

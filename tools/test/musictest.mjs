@@ -26,7 +26,7 @@ await step('road', () => { const a = window.__ipp; a.newExpedition(); a.go('expe
 const live = () => pg.evaluate(() => (window.__players || []).map(e => (e.paused ? 'paused ' : 'playing ') + (e.src.length)));
 await step('options', () => window.__ipp.go('options'));
 await pg.evaluate(async (on) => { try { const m = await import('/src/audio.js'); m.setMusic(on); } catch (e) { const a = window.__ipp; a.go('options'); if (a.settings.music !== on) a.buttons.find(b => /^MUSIC:/.test(b.label)).onClick(); } }, false); await pg.waitForTimeout(500);
-console.log('music off ->', await live());
+const offState = await live(); console.log('music off ->', offState); if (offState.some(x => x.startsWith('playing'))) errs.push('music still playing when off');
 await pg.evaluate(async (on) => { try { const m = await import('/src/audio.js'); m.setMusic(on); } catch (e) { const a = window.__ipp; a.go('options'); if (a.settings.music !== on) a.buttons.find(b => /^MUSIC:/.test(b.label)).onClick(); } }, true); await pg.waitForTimeout(500);
 console.log('music on  ->', await live());
-console.log('errors:', errs.join(' | ') || 'none'); await b.close(); srv.close();
+console.log('errors:', errs.join(' | ') || 'none'); if (errs.length) process.exitCode = 1; await b.close(); srv.close();

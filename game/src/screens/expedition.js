@@ -2,7 +2,7 @@
 // start the next one with; campfires, traders and shrines change it between fights. Losing a fight ends the run.
 // Methods mixed into App (see main.js). The run lives in save.exp so it survives closing the game.
 
-import { DW, H, W, EXP, CARDS, TROOPS, TROOP_ORDER, MAX_SQUAD, buildExpedition, mulberry32 } from '../data.js';
+import { DW, H, W, EXP, CARDS, TROOPS, TROOP_ORDER, MAX_SQUAD, buildExpedition, mulberry32, MAX_LEVEL, progress } from '../data.js';
 import { drawText } from '../font.js';
 import { sfx } from '../audio.js';
 import { INK, PAL, panel, ribbon, hudChip, Button, INK_SOFT } from '../ui.js';
@@ -19,7 +19,7 @@ const SHRINES = [
 export const ExpeditionScreen = {
   newExpedition() {
     const seed = (Math.random() * 1e9) | 0;
-    this.save.exp = { seed, hero: this.save.hero, base: EXP.baseL(this.save.unlocked), cols: buildExpedition(seed), col: -1, at: 0,
+    this.save.exp = { seed, hero: this.save.hero, base: EXP.baseL(Math.min(MAX_LEVEL, progress(this.save))), cols: buildExpedition(seed), col: -1, at: 0,
       cleared: true, gold: 20, carry: null, boon: false, started: Date.now() };
     this.persist();
   },
@@ -51,9 +51,11 @@ export const ExpeditionScreen = {
     const node = e.cols[e.col][e.at];
     e.carry = game.squadState(); e.cleared = true;
     if (node.kind === 'boss') return this.endExpedition(true, game);
+    const cap = EXP.carryCap(e.col), c = e.carry, capped = c.count > cap;
+    if (capped) { for (const t of Object.keys(c.mix)) c.mix[t] = Math.floor(c.mix[t] * cap / c.count); c.count = cap; }
     const g = node.kind === 'elite' ? 40 + e.col * 5 : 20 + e.col * 3; e.gold += g;
     if (node.kind === 'elite') e.boon = true;   // claimed on the road screen
-    return { supplies: g, boon: node.kind === 'elite' };
+    return { supplies: g, boon: node.kind === 'elite', capped: capped ? cap : 0 };
   },
   endExpedition(won, game) {
     const e = this.save.exp; if (!e) return {};

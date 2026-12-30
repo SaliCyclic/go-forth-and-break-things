@@ -1,6 +1,7 @@
 // Story map, side quests, curses, story cards (MIT). Methods mixed into App (see main.js).
 
-import { W, H, DW, MAX_LEVEL, FACTIONS, CURSES, curseBonus, SIDE_QUESTS } from '../data.js';
+import { W, H, DW, MAX_LEVEL, FACTIONS, curseBonus, SIDE_QUESTS } from '../data.js';
+import { activeLook, skinTint } from '../looks.js';
 import { STORY, storyDue } from '../story.js';
 import { drawText, wrapText } from '../font.js';
 import { setLoop, sfx } from '../audio.js';
@@ -71,7 +72,6 @@ export const MapScreen = {
     this.save.hero = ids[(ids.indexOf(this.save.hero) + 1) % ids.length]; this.persist(); sfx.armor();
   },
   mapButtons() {
-    if (this.mapCurses) return this.curseButtons();
     if (this.mapSide !== undefined && this.mapSide !== null) return this.sideButtons();
     const L = this.mapSel; const locked = L > this.save.unlocked;
     this.buttons = [
@@ -84,25 +84,13 @@ export const MapScreen = {
   },
   curseButton() {
     const b = curseBonus(this.save.curses);
-    return new Button(4, 28, 112, 16, b ? `CURSED: +${Math.round(b * 100)}% COINS` : 'CURSES: OFF', () => { this.mapCurses = true; this.mapButtons(); },
+    return new Button(4, 28, 112, 16, b ? `CURSED: +${Math.round(b * 100)}% COINS` : 'CURSES: OFF', () => this.openAltar('map'),
       { kind: 'tile', fill: b ? PAL.boss : PAL.fill, edgeC: b ? PAL.bossEdge : PAL.edge });
-  },
-  curseButtons() {   // optional handicaps for story levels, each worth extra coins
-    const cs = this.save.curses || (this.save.curses = {}); const cx = DW / 2;
-    this.buttons = CURSES.map((c, i) => new Button(cx - 120, 52 + i * 30, 240, 26, '', () => { cs[c.id] = !cs[c.id]; this.persist(); this.mapButtons(); }, {
-      kind: 'tile', fill: cs[c.id] ? PAL.boss : PAL.fill, edgeC: cs[c.id] ? PAL.bossEdge : PAL.edge,
-      extra: (ctx, bt, py) => {
-        ctx.fillStyle = '#2a1c12'; ctx.fillRect(bt.x + 8, py + 8, 10, 10); ctx.fillStyle = cs[c.id] ? PAL.accent : PAL.off; ctx.fillRect(bt.x + 9, py + 9, 8, 8);
-        drawText(ctx, c.name, bt.x + 26, py + 5, { color: INK, outline: null });
-        drawText(ctx, c.desc, bt.x + 26, py + 15, { color: INK_SOFT, outline: null });
-        drawText(ctx, `+${Math.round(c.bonus * 100)}% COINS`, bt.x + bt.w - 8, py + 10, { align: 'right', color: PAL.gold, outline: null });
-      } }));
-    this.buttons.push(new Button(cx - 50, 146, 100, 22, 'DONE', () => { this.mapCurses = false; this.mapButtons(); }, { style: 'go' }));
   },
   heroButton() {
     const h = this.hero();
     return new Button(4, 4, 112, 22, '', () => { this.cycleHero(); this.mapButtons(); }, { kind: 'tile',
-      extra: (c, bt, py) => { this.drawChar(c, h.sheet, 'idle', bt.x + 12, py + 21, { speed: 6 });
+      extra: (c, bt, py) => { this.drawChar(c, h.sheet, 'idle', bt.x + 12, py + 21, { speed: 6, tint: skinTint(activeLook(this.save).skin) });
         drawText(c, h.name.toUpperCase(), bt.x + 30, py + 4, { color: INK, outline: null });
         drawText(c, 'TAP: SWAP', bt.x + 30, py + 13, { color: INK_SOFT, outline: null }); } });
   },
@@ -208,12 +196,6 @@ export const MapScreen = {
     drawText(ctx, full ? `${cs}/60 DONE` : `${cs}/60`, DW - 58, 27, { color: full ? PAL.good : INK, outline: null });
     // selected stop info, between the buttons
     if (this.mapAnim) return;
-    if (this.mapCurses) {
-      ctx.fillStyle = 'rgba(10,6,4,0.55)'; ctx.fillRect(-this.ox, 0, W, H);
-      panel(ctx, DW / 2 - 132, 30, 264, 146, { ornate: false });
-      drawText(ctx, 'CURSES  (STORY LEVELS ONLY)', DW / 2, 38, { align: 'center', color: PAL.accent, outline: null });
-      return;
-    }
     if (this.mapSide !== null && this.mapSide !== undefined) {
       const q = SIDE_QUESTS[this.mapSide]; const done = this.save.sides && this.save.sides[this.mapSide];
       smallTile(ctx, 84, H - 28, DW - 176, 22, PAL.fill, PAL.edge);

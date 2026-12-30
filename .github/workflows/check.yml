@@ -1,6 +1,7 @@
 name: Check code
 
-# Quick syntax check of every game module and build script on each push and pull request.
+# On every push and pull request: syntax-check every module, lint the game code, check the game data and colours.
+# (These need no art. The full play-through tests run in the private build that has the art.)
 on:
   push:
     branches: [main]
@@ -23,5 +24,15 @@ jobs:
             node --check "$t" || { echo "::error file=$f::syntax error"; exit 1; }
           done
           echo "all modules parse"
+      - name: Lint (undefined names, unused code, duplicates)
+        run: npx --yes eslint@9 game/src
+      - name: Game data (tables complete, text fits its space, every level builds)
+        run: node tools/test/datacheck.mjs
+      - name: Colours (good and bad told apart in colorblind mode)
+        run: node tools/test/colorcheck.mjs
       - name: Check build scripts compile
         run: python3 -m py_compile tools/*.py
+      - name: Bundle without art (module order complete)
+        run: |
+          mkdir -p game/assets && echo '{}' > game/assets/manifest.json
+          python3 tools/bundle.py game /tmp/index.html

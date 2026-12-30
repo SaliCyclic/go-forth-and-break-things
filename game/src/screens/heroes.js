@@ -3,6 +3,7 @@
 import { H, DW, FACTIONS, GATE_PERKS, HEROES, MASTERY_MAX, masteryCost } from '../data.js';
 import { drawText } from '../font.js';
 import { sfx } from '../audio.js';
+import { activeLook, skinTint } from '../looks.js';
 import { UI, INK, PAL, panel, ribbon, shortNum, Button, INK_SOFT } from '../ui.js';
 
 export const HeroScreens = {
@@ -18,7 +19,7 @@ export const HeroScreens = {
           const cx = bt.x + bt.w / 2;
           drawText(ctx, h.name, cx, py + 6, { align: 'center', color: INK, outline: null });
           ctx.save(); ctx.beginPath(); ctx.rect(bt.x + 1, py + 14, bt.w - 2, 58); ctx.clip();
-          this.drawChar(ctx, h.sheet, st.u ? h.atk : 'idle', cx - 4, py + 66, { scale: 2, speed: 9 });
+          this.drawChar(ctx, h.sheet, st.u ? h.atk : 'idle', cx - 4, py + 66, { scale: 2, speed: 9, tint: st.u ? skinTint(activeLook(this.save).skin) : null });
           ctx.restore();
           if (!st.u) { ctx.drawImage(UI.lock, bt.x + bt.w - 18, py + 16, 14, 14); }
           drawText(ctx, h.tdesc, cx, py + 71, { align: 'center', color: PAL.accent, outline: null });
@@ -37,6 +38,7 @@ export const HeroScreens = {
       }, { kind: 'tile', disabled: max || this.save.coins < cost, fill: PAL.coinFill, edgeC: PAL.coinEdge, ink: PAL.gold }));
     });
     b.push(new Button(4, H - 26, 76, 22, '< CAMP', () => this.go('camp')));
+    b.push(new Button(DW - 100, H - 26, 96, 22, 'WARDROBE', () => { this.wardSel = null; this.go('wardrobe'); }));
     this.buttons = b;
   },
 

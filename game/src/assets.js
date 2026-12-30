@@ -1,5 +1,6 @@
 // Asset loading (images, sounds), URL flags, external links (MIT)
 import { loadSamples, loadMusic } from './audio.js';
+import { hasRamp, rampPixel } from './looks.js';
 
 export const params = new URLSearchParams(location.search);
 
@@ -22,7 +23,8 @@ export function tintCanvas(img, mode) {
   for (let i = 0; i < p.length; i += 4) {
     if (!p[i + 3]) continue;
     const r = p[i], gr = p[i + 1], b = p[i + 2];
-    if (mode === 'red') { p[i] = Math.min(255, gr * 1.15 + 20); p[i + 1] = r * 0.55; p[i + 2] = b * 0.6; }
+    if (hasRamp(mode)) rampPixel(p, i, mode);
+    else if (mode === 'red') { p[i] = Math.min(255, gr * 1.15 + 20); p[i + 1] = r * 0.55; p[i + 2] = b * 0.6; }
     else if (mode === 'ghost') { const l = (r + gr + b) / 3; p[i] = l * 0.8 + 40; p[i + 1] = l * 0.95 + 50; p[i + 2] = Math.min(255, l * 1.1 + 80); p[i + 3] = p[i + 3] * 0.85; }
     else if (mode === 'dark') { p[i] = r * 0.5 + 20; p[i + 1] = gr * 0.4; p[i + 2] = b * 0.6 + 25; }
   }

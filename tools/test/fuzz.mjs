@@ -36,7 +36,7 @@ while (Date.now() - t0 < +secs * 1000) {
       if (a.game) { num(a.game.count, 'count'); num(a.game.coins, 'gcoins'); if (!isFinite(a.game.sy)) bad.push('sy=' + a.game.sy); }
       if (a.error) bad.push('app.error ' + a.error);
       const noBtns = !a.game && !a.story && a.screen !== 'title' && (a.buttons || []).length === 0;
-      return { screen: a.screen + (a.overlay ? '/' + a.overlay : '') + (a.story ? '/story' : '') + (a.mapCurses ? '/curses' : ''), bad, noBtns };
+      return { screen: a.screen + (a.overlay ? '/' + a.overlay : '') + (a.story ? '/story' : ''), bad, noBtns };
     });
     screens.set(st.screen, (screens.get(st.screen) || 0) + 1);
     if (st.bad.length) errs.push('STATE ' + st.screen + ' ' + st.bad.join(','));
@@ -45,4 +45,5 @@ while (Date.now() - t0 < +secs * 1000) {
 }
 console.log(`actions=${n} checks=${checks}`); console.log('screens:', [...screens].map(([k, v]) => k + ':' + v).join(' '));
 const uniq = [...new Set(errs)]; console.log(uniq.length ? uniq.slice(0, 30).join('\n') : 'NO ERRORS');
+if (uniq.length) process.exitCode = 1;
 await b.close(); srv.close();

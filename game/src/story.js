@@ -3,20 +3,20 @@
 
 export const STORY = {
   us: [
-    { title: 'CHAPTER 1: GREEN MEADOWS', text: "The Horde has stolen the kingdom's gold. Also its snacks. The King has one order for you: go forth, break things, get the snacks back. Orcs fill the meadows. None of them has ever met a gate it didn't walk into." },
-    { title: 'CHAPTER 2: MOUNTAIN PASS', text: 'The pass is narrow, cold and full of skeletons. Nobody knows where the skeletons come from. Nobody asks. Keep the column moving and mind the falling rocks.' },
-    { title: 'CHAPTER 3: ROLLING HILLS', text: 'The hills roll. The barrels roll. The demons do not roll, but they do explode. The village elders ask that you break fewer of their fences this time. You will not.' },
-    { title: 'CHAPTER 4: STORMY PLAINS', text: 'Lightning, werewolves and a suspicious number of crates. The Wizard says this is fine. The Wizard says a lot of things.' },
-    { title: 'CHAPTER 5: STONE SPIRES', text: 'The Evil Wizard waits in his tower. He has the snacks. He has eaten some of the snacks. Make him pay for every crumb.' },
-    { title: 'THE END?', text: 'The snacks are safe. The kingdom cheers. Somewhere out in the dark, the Horde is already regrouping. (Endless mode awaits.)' },
+    { title: 'CHAPTER 1: GREEN MEADOWS', text: "The Horde has raided the kingdom and carried off its gold. The King gives one order: go forth, break their lines and bring the gold home. Orc warbands hold the meadows. Clear them out." },
+    { title: 'CHAPTER 2: MOUNTAIN PASS', text: 'The pass is narrow and cold, and the dead walk it. Skeleton patrols guard every turn of the road. Keep the column moving and watch for falling rocks.' },
+    { title: 'CHAPTER 3: ROLLING HILLS', text: 'The hill villages have been burned out, and demons now hold the farms. The elders ask you to drive them off before the harvest is lost.' },
+    { title: 'CHAPTER 4: STORMY PLAINS', text: 'Storms sweep the open plains, and werewolves hunt under them. The Horde has left supply caches across the grass. Take what you can use.' },
+    { title: 'CHAPTER 5: STONE SPIRES', text: "The Evil Wizard waits in his tower with the kingdom's gold. His strongest servants stand between you and the gate. End this here." },
+    { title: 'THE END?', text: 'The gold is home and the kingdom is safe for now. Out in the dark, the Horde is already gathering again. (Endless mode awaits.)' },
   ],
   them: [
-    { title: 'CHAPTER 1: DUSK PEAKS', text: 'The humans built a wall. Then another wall. Then a gate with numbers on it. The Warchief has seen enough. Go forth. Break things. Start with their little scout forts.' },
-    { title: 'CHAPTER 2: ROCKY PASS', text: 'Knights guard the pass. Their armour is very shiny. It will be less shiny soon. The skeletons volunteered to go first. They always do.' },
-    { title: 'CHAPTER 3: TALL FOREST', text: 'The Huntress hunts in these woods. Today, the woods hunt back. Bring torches. The Imp is already holding several.' },
-    { title: 'CHAPTER 4: MAGIC ROAD', text: 'The road to the capital glows with human magic. The Necromancer licked it and says it tastes like batteries. Nobody knows what batteries are.' },
-    { title: 'CHAPTER 5: TWILIGHT RANGE', text: 'The human King waits in his castle, behind his finest walls. Walls are for breaking. This is the last wall.' },
-    { title: 'THE END?', text: 'The King has fled. The walls are rubble. The Horde feasts. But the humans always come back with more walls. (Endless mode awaits.)' },
+    { title: 'CHAPTER 1: DUSK PEAKS', text: 'The humans have walled off the mountains and the rivers. The Warchief has seen enough. Go forth and break their walls, starting with the scout forts on the peaks.' },
+    { title: 'CHAPTER 2: ROCKY PASS', text: 'Knights in heavy armour hold the pass. The skeletons march at the front, as they always do. Break the line and the road below is open.' },
+    { title: 'CHAPTER 3: TALL FOREST', text: 'The Huntress and her rangers know every path in these woods. Bring torches and keep together. The forest is theirs only until you burn through it.' },
+    { title: 'CHAPTER 4: MAGIC ROAD', text: 'The road to the capital is guarded by human magic. The Necromancer says the wards will break if you hit them hard enough. Hit them hard.' },
+    { title: 'CHAPTER 5: TWILIGHT RANGE', text: 'The human King waits in his castle behind his strongest walls. This is the last wall. Break it.' },
+    { title: 'THE END?', text: 'The King has fled and his walls are rubble. The Horde feasts tonight. But the humans will come back, and they will build more walls. (Endless mode awaits.)' },
   ],
 };
 

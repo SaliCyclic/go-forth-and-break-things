@@ -50,13 +50,63 @@ export const guardHits = lv => 2 + Math.floor(lv / 4);          // hits a guard 
 export const heavyPower = lv => 2.5 + 0.15 * lv;                   // damage of one heavy, in basic troops
 export const healRate = lv => 0.25 + 0.03 * lv;                  // share of healers that revive one fallen troop every 2 s
 
-// optional map curses: story levels only, each adds to the coin reward
+// Curses (like Risk of Rain's artifacts): run modifiers the player unlocks, then switches on or off at the altar.
+// They apply to story levels, side quests, endless, boss rush and expeditions (not the daily challenge, which has
+// its own rule), and each adds to the coins of the run. The first three are open from the start.
 export const CURSES = [
-  { id: 'tough', name: 'IRON HIDES', desc: 'FOES +30% HEALTH', bonus: 0.3 },
-  { id: 'nocrates', name: 'EMPTY ROADS', desc: 'NO SUPPLY CRATES', bonus: 0.25 },
-  { id: 'half', name: 'THIN RANKS', desc: 'START WITH HALF TROOPS', bonus: 0.2 },
+  { id: 'tough',    name: 'IRON HIDES',   desc: 'FOES +30% HEALTH',  bonus: 0.3 },
+  { id: 'nocrates', name: 'EMPTY ROADS',  desc: 'NO SUPPLY CRATES',  bonus: 0.25 },
+  { id: 'half',     name: 'THIN RANKS',   desc: 'HALF YOUR TROOPS',  bonus: 0.2 },
+  { id: 'swarm',    name: 'THE SWARM',    desc: '2X FOES, HALF HP',  bonus: 0.2,  req: 'CLEAR LEVEL 15',       test: s => progress(s) > 15 },
+  { id: 'glass',    name: 'GLASS CANNON', desc: 'DEAL 1.5X, TAKE 2X', bonus: 0.25, req: 'CLEAR LEVEL 30',       test: s => progress(s) > 30 },
+  { id: 'riddle',   name: 'RIDDLES',      desc: 'GATE SIGNS HIDDEN', bonus: 0.25, req: 'PASS 300 GATES',       test: s => (s.stats.gates || 0) >= 300 },
+  { id: 'shift',    name: 'SHAPESHIFTER', desc: 'RANDOM CHAMPION',   bonus: 0.1,  req: 'UNLOCK 3 CHAMPIONS',   test: s => Object.values(s.heroes).filter(h => h.u).length >= 3 },
+  { id: 'spite',    name: 'SPITE',        desc: 'FOES DROP BOMBS',   bonus: 0.3,  req: 'DEFEAT 30 BOSSES',     test: s => (s.stats.bosses || 0) >= 30 },
+  { id: 'elite',    name: 'ELITE FOES',   desc: 'ALL FOES ELITE',    bonus: 0.4,  req: 'CLEAR LEVEL 60',       test: s => progress(s) > 60 },
+  { id: 'nox',      name: 'SLOW GROWTH',  desc: 'NO X GATES',        bonus: 0.3,  req: 'FINISH A BOSS RUSH',   test: s => (s.stats.rushWins || 0) >= 1 },
+  { id: 'lean',     name: 'LEAN TIMES',   desc: 'NO BOON CHOICES',   bonus: 0.25, req: 'WIN AN EXPEDITION', test: s => (s.stats.expWins || 0) >= 1 },
+  { id: 'trick',    name: 'TRICKSTER',    desc: 'GATES MAY SWAP',    bonus: 0.2,  req: 'ENDLESS WAVE 15',      test: s => (s.bestEndless || 0) >= 15 },
 ];
+export const CURSE_IDS = new Set(CURSES.map(c => c.id));
+export function curseOpen(s, c) { return !c.test || !!(s.curseOk && s.curseOk[c.id]) || c.test(s); }
 export function curseBonus(cs) { return CURSES.reduce((a, c) => a + (cs && cs[c.id] ? c.bonus : 0), 0); }
+export function curseCount(cs) { return CURSES.reduce((a, c) => a + (cs && cs[c.id] ? 1 : 0), 0); }
+// how far the player has got, counting a finished New Game+ cycle as the whole map (unlocks must not close again)
+export function progress(s) { return s.ng > 0 ? MAX_LEVEL + 1 : s.unlocked; }
+
+// New Game+: after level 100, start the story again with your town, champions and coins. Each cycle is tougher
+// and pays more. Applies to story levels and side quests.
+// Measured with the autopilot at level 100: a town as built by then copes with about x2 health, a fully built town
+// with about x8-x12. So the first cycle is a step up and later ones keep pace with a town that is still growing.
+export const NGP = { max: 9, hp: t => 1 + 0.5 * t + 0.12 * t * t, power: t => 1 + 0.25 * t, speed: t => 1 + 0.04 * t, coins: t => 1 + 0.5 * t };
+
+// Cosmetics: a colour for your champion and troops, and a banner carried by the squad. Most are earned; a few are bought.
+export const SKINS = [
+  { id: 'none',    name: 'CLASSIC' },
+  { id: 'ember',   name: 'EMBER',   req: 'CLEAR LEVEL 50',       test: s => progress(s) > 50 },
+  { id: 'frost',   name: 'FROST',   req: 'ENDLESS WAVE 20',      test: s => (s.bestEndless || 0) >= 20 },
+  { id: 'shadow',  name: 'SHADOW',  req: 'FINISH A BOSS RUSH',   test: s => (s.stats.rushWins || 0) >= 1 },
+  { id: 'verdant', name: 'VERDANT', req: 'WIN AN EXPEDITION', test: s => (s.stats.expWins || 0) >= 1 },
+  { id: 'gold',    name: 'GILDED',  req: 'CLEAR LEVEL 100',      test: s => !!s.beatGame || s.ng > 0 },
+  { id: 'ghost',   name: 'GHOST',   req: 'WIN WITH 5 CURSES',    test: s => (s.stats.mostCurses || 0) >= 5 },
+  { id: 'royal',   name: 'ROYAL',   req: 'CLEAR NEW GAME+',      test: s => (s.ngWins || 0) >= 1 },
+  { id: 'bronze',  name: 'BRONZE',  cost: 3000 },
+  { id: 'crimson', name: 'CRIMSON', cost: 6000 },
+];
+export const BANNERS = [
+  { id: 'none',    name: 'NONE' },
+  { id: 'classic', name: 'CLASSIC' },
+  { id: 'stars',   name: 'STARS',   req: 'EARN 90 STARS',        test: s => Object.values(s.stars).reduce((a, v) => a + (v || 0), 0) >= 90 },
+  { id: 'skull',   name: 'SKULLS',  req: 'SLAY 10,000 FOES',     test: s => (s.stats.kills || 0) >= 10000 },
+  { id: 'tower',   name: 'TOWER',   req: '50 CAMP UPGRADES',     test: s => Object.values(s.camp).reduce((a, b) => a + b, 0) >= 50 },
+  { id: 'moon',    name: 'MOON',    req: 'WIN 5 DAILIES',        test: s => (s.stats.dailyWins || 0) >= 5 },
+  { id: 'flame',   name: 'FLAME',   req: 'WIN WITH 3 CURSES',    test: s => (s.stats.mostCurses || 0) >= 3 },
+  { id: 'crown',   name: 'CROWN',   req: 'CLEAR LEVEL 100',      test: s => !!s.beatGame || s.ng > 0 },
+  { id: 'chevron', name: 'CHEVRON', cost: 2000 },
+  { id: 'sun',     name: 'SUN',     cost: 4000 },
+];
+export function lookOpen(s, it, kind) { return (!it.test && !it.cost) || (it.test && it.test(s)) || !!(s.looks && s.looks[kind] && s.looks[kind][it.id]); }
+
 // gate perks: how each trait plays with gates (shown on hero cards)
 export const GATE_PERKS = { crit: 'CRIT GATES', pierce: 'SHOOT THRU', splash: 'BOTH DOORS', bless: 'GATE SHIELD', knock: 'BASH BAD', burn: 'DOORS BURN', leech: 'HALF LOSSES' };
 // trait: crit | pierce | splash | bless | knock | burn | leech. Names/descriptions kept short to fit hero cards.
@@ -277,6 +327,9 @@ export const EXP = {
   cols: 12, unlock: 11,
   // first fight's level, from how far the player has come in the story
   baseL: unlocked => Math.max(3, Math.min(80, Math.round(unlocked * 0.8))),
+  // road limit: how many troops march on to the next stop. Measured in 2.1: without it the squad snowballed to the
+  // 999 cap and the autopilot won every expedition from level 31 on.
+  carryCap: col => 100 + 45 * col,
   L: (base, col, kind) => base + col * 4 + (kind === 'elite' ? 6 : kind === 'boss' ? 10 : 0),
   kinds: {
     fight:    { icon: 'tower', name: 'BATTLE',   desc: 'PAYS SUPPLIES' },
@@ -366,11 +419,11 @@ export function dailyInfo(date = new Date()) {
 
 // ---- achievements (checked against the save + the run that just ended) ----
 export const ACHIEVEMENTS = [
-  { id: 'first',   name: 'FIRST STEPS',   desc: 'CLEAR LEVEL 1',          reward: 50,   test: s => s.unlocked > 1 },
-  { id: 'ten',     name: 'ON THE MARCH',  desc: 'CLEAR LEVEL 10',         reward: 200,  test: s => s.unlocked > 10 },
-  { id: 'fifty',   name: 'HALFWAY THERE', desc: 'CLEAR LEVEL 50',         reward: 2000, test: s => s.unlocked > 50 },
-  { id: 'hundred', name: 'CONQUEROR',     desc: 'CLEAR LEVEL 100',        reward: 0,    test: s => !!s.beatGame },
-  { id: 'boss',    name: 'GIANT SLAYER',  desc: 'DEFEAT A BIG BOSS',      reward: 150,  test: s => s.unlocked > 5 },
+  { id: 'first',   name: 'FIRST STEPS',   desc: 'CLEAR LEVEL 1',          reward: 50,   test: s => progress(s) > 1 },
+  { id: 'ten',     name: 'ON THE MARCH',  desc: 'CLEAR LEVEL 10',         reward: 200,  test: s => progress(s) > 10 },
+  { id: 'fifty',   name: 'HALFWAY THERE', desc: 'CLEAR LEVEL 50',         reward: 2000, test: s => progress(s) > 50 },
+  { id: 'hundred', name: 'CONQUEROR',     desc: 'CLEAR LEVEL 100',        reward: 0,    test: s => !!s.beatGame || s.ng > 0 },
+  { id: 'boss',    name: 'GIANT SLAYER',  desc: 'DEFEAT A BIG BOSS',      reward: 150,  test: s => progress(s) > 5 },
   { id: 'army100', name: 'CENTURION',     desc: 'LEAD 100 TROOPS',        reward: 150,  test: s => (s.stats.bestSquad || 0) >= 100 },
   { id: 'army500', name: 'WARLORD',       desc: 'LEAD 500 TROOPS',        reward: 1000, test: s => (s.stats.bestSquad || 0) >= 500 },
   { id: 'stars',   name: 'FLAWLESS',      desc: '3 STARS ON 10 LEVELS',   reward: 300,  test: s => Object.values(s.stars).filter(v => v >= 3).length >= 10 },
@@ -381,7 +434,7 @@ export const ACHIEVEMENTS = [
   { id: 'camp',    name: 'BUILDER',       desc: '50 CAMP UPGRADES',       reward: 400,  test: s => Object.values(s.camp).reduce((a, b) => a + b, 0) >= 50 },
   { id: 'heroes',  name: 'FULL ROSTER',   desc: 'UNLOCK ALL 5 CHAMPIONS', reward: 1000, test: s => Object.values(s.heroes).filter(h => h.u).length >= 5 },
   { id: 'rush',    name: 'BOSS SLAYER',   desc: 'FINISH A BOSS RUSH',     reward: 1500, test: s => (s.stats.rushWins || 0) >= 1 },
-  { id: 'exp',     name: 'PATHFINDER',    desc: 'FINISH AN EXPEDITION',   reward: 1500, test: s => (s.stats.expWins || 0) >= 1 },
+  { id: 'exp',     name: 'PATHFINDER',    desc: 'WIN AN EXPEDITION',   reward: 1500, test: s => (s.stats.expWins || 0) >= 1 },
 ];
 
 // Camp town: permanent upgrades bought with coins between runs (rogue-lite meta progression). Each is a building.

@@ -20,7 +20,14 @@ const PALETTES = {
            edgeHi: '#dcc47c', boss: '#4a2a2a', bossEdge: '#a5604a', coinFill: '#2e322a', coinEdge: '#c19149', shade: 'rgba(0,0,0,0.45)',
            tagFill: '#15202f', tagDark: '#0b1018', tagHi: '#406c91', tagLine: '#c19149', tagText: '#dcc47c', off: '#4b4f45', hud: '#1d2129', hudEdge: '#c19149' },
 };
-export function setTheme(t) { THEME = PALETTES[t] ? t : 'paper'; Object.assign(PAL, PALETTES[THEME]); INK = PAL.ink; INK_SOFT = PAL.soft; }
+// colourblind mode: good = blue, bad = orange, which stay apart for red-green and blue-yellow colour blindness and
+// in brightness. FX holds the in-game colours for gains, losses and healing; PAL.good follows it in menus.
+export const FX = { good: '#7dff7a', bad: '#ff5a5a', heal: '#9dffb0', cb: false };
+export function setColorblind(on) {
+  FX.cb = !!on; FX.good = on ? '#8ad0ff' : '#7dff7a'; FX.bad = on ? '#ffa040' : '#ff5a5a'; FX.heal = on ? '#c8e8ff' : '#9dffb0';
+  PAL.good = on ? (THEME === 'dark' ? '#8ac4ff' : '#1f5fa0') : PALETTES[THEME].good;
+}
+export function setTheme(t) { THEME = PALETTES[t] ? t : 'paper'; Object.assign(PAL, PALETTES[THEME]); INK = PAL.ink; INK_SOFT = PAL.soft; if (FX.cb) setColorblind(true); }
 setTheme('paper');
 
 // tile a piece (sx,sy,sw,sh) across a rect
