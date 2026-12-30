@@ -1,6 +1,6 @@
 // Core gameplay (MIT). Side-scrolling: squad on the left moves up/down, fires right; world scrolls right->left.
 // Coordinates: x = screen x (progress axis), y = feet line (lateral axis, inside LANE_T..LANE_B).
-import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS, curseBonus, TROOPS, TROOP_ORDER, TROOP_OF_OP, guardHits, heavyPower, healRate,
+import { W, H, LANE_T, LANE_B, LANE_MID, SQUAD_X, SCROLL, WEAPONS, UPGRADES, HEROES, FACTIONS, TIERS, ROSTERS, BOSS_ROSTERS, E, MAX_SQUAD, CARDS, curseBonus, buildRush, buildExpFight, RUSH, TROOPS, TROOP_ORDER, TROOP_OF_OP, guardHits, heavyPower, healRate,
   buildLevel, buildChunk, mulberry32, biomeOf } from './data.js';
 import { drawText, wrapText } from './font.js';
 import { hudChip, ribbon, INK, PAL } from './ui.js';
@@ -58,9 +58,13 @@ export function groundTexture(key, bi) {
 }
 
 export class Game {
-  constructor(app, { level = 1, endless = false, daily = null, side = null }) {
+  // modes: a story level, endless, daily, side quest, rush (boss rush) or exp (one stop of an expedition:
+  // { kind, L, seed, carry } where carry is the squad brought from the last stop)
+  constructor(app, { level = 1, endless = false, daily = null, side = null, rush = null, exp = null }) {
     this.app = app; this.A = app.assets;
-    this.level = level; this.endless = endless; this.daily = daily; this.side = side;
+    if (rush) level = RUSH.L(0); if (exp) level = exp.L;
+    this.level = level; this.endless = endless; this.daily = daily; this.side = side; this.rush = rush; this.exp = exp;
+    const special = !!(endless || daily || side || rush || exp);   // anything but a plain story level
     this.calm = !!(app.settings && app.settings.calm);
     this.lite = !!(app.settings && app.settings.lite);       // performance mode: fewer sprites and effects
     this.bigText = !!(app.settings && app.settings.bigText);
@@ -94,7 +98,9 @@ export class Game {
     this.shake = 0; this.flash = 0;
     this.slots = [];
     this.endlessWave = 0; this.endlessWaves = 0;
-    if (endless) {
+    if (rush) this.events = buildRush(rush.seed);
+    else if (exp) this.events = buildExpFight(exp.kind, exp.L, exp.seed);
+    else if (endless) {
       this.rng = mulberry32((Math.random() * 1e9) | 0);
       this.events = []; this.genD = 40; this.biomeSchedule = [];
       this.extendEndless(); this.extendEndless();
@@ -103,7 +109,7 @@ export class Game {
     }
     // Rally: each consecutive loss on this level makes the next attempt a little stronger (reset on a win)
     if (side && side.type === 'treasure') this.coinMul *= 2;
-    const rl = app.save.rally; this.rallyN = !endless && !daily && !side && rl && rl.level === level ? Math.min(8, rl.n) : 0;
+    const rl = app.save.rally; this.rallyN = !special && rl && rl.level === level ? Math.min(8, rl.n) : 0;
     if (this.rallyN) { this.dmgMul *= 1 + 0.07 * this.rallyN; this.count += 2 * this.rallyN; this.peak = this.count; }
     if (daily) {
       const m = daily.mod;
@@ -112,16 +118,18 @@ export class Game {
       else if (m === 'glass') { this.dmgMul *= 1.6; this.setCount(Math.max(3, Math.round(this.count / 2))); this.peak = this.count; }
     }
     // map curses (story levels only): harder run, bigger purse
-    this.cursed = !endless && !daily && !side ? { ...(app.save.curses || {}) } : {};
+    this.cursed = !special ? { ...(app.save.curses || {}) } : {};
     if (this.cursed.tough) this.hpMul = (this.hpMul || 1) * 1.3;
     if (this.cursed.nocrates) this.events = this.events.filter(e => e.type !== 'crate');
     if (this.cursed.half) { this.setCount(Math.max(3, Math.round(this.count / 2))); this.peak = this.count; }
     this.coinMul *= 1 + curseBonus(this.cursed);
+    if (exp && exp.carry) this.applyCarry(exp.carry);
+    if (exp && exp.kind === 'elite') this.hpMul = (this.hpMul || 1) * 1.15;
     this.evi = 0;
     this.decorRng = mulberry32(level * 31 + 7);
     for (let x = 0; x < W + 40; x += 26) this.addDecor(x);
-    this.showBanner(side ? side.name : daily ? 'DAILY CHALLENGE' : endless ? 'ENDLESS!' : `LEVEL ${level}`,
-      side ? side.desc : daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : curseBonus(this.cursed) ? `CURSED: +${Math.round(curseBonus(this.cursed) * 100)}% COINS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
+    this.showBanner(rush ? 'BOSS RUSH!' : exp ? (exp.kind === 'boss' ? 'THE WARLORD' : exp.kind === 'elite' ? 'ELITE FIGHT' : 'BATTLE') : side ? side.name : daily ? 'DAILY CHALLENGE' : endless ? 'ENDLESS!' : `LEVEL ${level}`,
+      rush ? `DEFEAT ${RUSH.stages} BOSSES IN A ROW` : exp ? `EXPEDITION STOP ${exp.col + 1}` : side ? side.desc : daily ? daily.label : endless ? 'SURVIVE THE HORDE' : this.rallyN ? `RALLY: +${7 * this.rallyN}% DAMAGE, +${2 * this.rallyN} TROOPS` : curseBonus(this.cursed) ? `CURSED: +${Math.round(curseBonus(this.cursed) * 100)}% COINS` : this.A.biomeSet(this.faction)[this.biome].name.toUpperCase(), 2.0);
   }
 
   get diffL() { return this.endless ? 1 + this.endlessWave * 2.6 : this.level; }
@@ -259,7 +267,9 @@ export class Game {
         hp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), maxHp: ev.hp * (this.endless ? Math.pow(1.1, this.endlessWave) : 1) * (this.hpMul || 1), speed: ev.mini ? 11 : 8, atkT: ev.mini ? 3.2 : 2.6, power: 999, anim: 0, wave: ev.wave, hit: 0, boss: true, mini: !!ev.mini, final: !!ev.final,
         coin: ev.mini ? 25 + Math.floor(L) : 60 + Math.floor(L * 2) });
       this.waveAlive.set(ev.wave, (this.waveAlive.get(ev.wave) || 0) + 1);
-      this.showBanner(ev.mini ? 'MINI-BOSS!' : 'BOSS!', `DEFEAT ${b.name} TO WIN`, 2.0); sfx.boss(); this.shake = ev.mini ? 3 : 5;
+      this.showBanner(ev.stage !== undefined ? `BOSS ${ev.stage + 1}/${RUSH.stages}` : ev.mini ? 'MINI-BOSS!' : 'BOSS!', ev.stage !== undefined && !ev.final ? `DEFEAT ${b.name}` : `DEFEAT ${b.name} TO WIN`, 2.0); sfx.boss(); this.shake = ev.mini ? 3 : 5;
+    } else if (ev.type === 'stage') {   // boss rush: the next boss sets the difficulty from here on
+      this.level = ev.L; this.rushStage = ev.stage;
     } else if (ev.type === 'waveEnd') {
       this.waveSpawning.delete(ev.wave);
     }
@@ -293,8 +303,10 @@ export class Game {
         this.waveAlive.delete(w);
         this.wave = Math.max(this.wave, w + 1);
         if (this.endless) { this.endlessWave = Math.max(this.endlessWave, w + 1); const c = this.addCoins(10 + w * 3); this.showBanner(`WAVE ${w + 1} CLEAR`, `+${c} COINS`, 1.2); this.app.onEndlessWave?.(this); }
+        else if (this.rush) { if (w < RUSH.stages - 1) { this.showBanner(`BOSS ${w + 1} DOWN!`, 'CHOOSE A BOON', 1.1); this.pendingDraft = 0.9; } }
+        else if (this.exp) { /* expedition boons come from the road, not mid-fight */ }
         else if (w < 2) this.showBanner(`WAVE ${w + 1} CLEAR!`, '', 1.1);
-        if ((this.endless && (w + 1) % 4 === 0) || (!this.endless && w < 2)) this.pendingDraft = 0.9;
+        if ((this.endless && (w + 1) % 4 === 0) || (!this.endless && !this.rush && !this.exp && w < 2)) this.pendingDraft = 0.9;
       }
     }
   }
@@ -493,15 +505,30 @@ export class Game {
   takeCard(c) {
     this.cardsTaken.push(c.id);
     if (c.id === 'men') this.setCount(this.count + c.n);
-    else if (c.id === 'rate') this.rateMul *= 1.25;
+    else this.cardEffect(c.id);
+    this.draft = null; this.state = 'play'; sfx.boon();
+    this.addFx('levelup', SQUAD_X, this.sy + 4, 1);
+  }
+  cardEffect(id) {
+    const c = { id };
+    if (c.id === 'rate') this.rateMul *= 1.25;
     else if (c.id === 'dmg') this.dmgMul *= 1.3;
     else if (c.id === 'shield') this.shield += 12;
     else if (c.id === 'wlv') this.wlv = Math.min(6, this.wlv + 1);
     else if (c.id === 'gate') this.gateBonus += 3;
     else if (c.id === 'pierce') this.pierceBonus++;
     else if (c.id === 'greed') this.coinMul *= 1.5;
-    this.draft = null; this.state = 'play'; sfx.boon();
-    this.addFx('levelup', SQUAD_X, this.sy + 4, 1);
+  }
+  // expeditions: what the squad takes to the next stop, and bringing it back in
+  squadState() {
+    return { count: this.count, mix: { ...this.mix }, wlv: this.wlv, weapon: this.weapon, shield: Math.round(this.shield), cards: this.cardsTaken.slice() };
+  }
+  applyCarry(c) {
+    this.count = Math.max(1, Math.min(MAX_SQUAD, c.count | 0)); this.mix = { guard: 0, heavy: 0, healer: 0, ...(c.mix || {}) }; this.fitMix();
+    if (c.wlv) this.wlv = c.wlv; if (c.weapon) this.weapon = c.weapon; this.shield = c.shield || 0;
+    this.cardsTaken = (c.cards || []).slice();
+    for (const id of this.cardsTaken) if (id !== 'men' && id !== 'shield' && id !== 'wlv') this.cardEffect(id);   // those three are already in the numbers above
+    this.peak = this.count;
   }
 
   pushFloat(f) {
@@ -1163,7 +1190,7 @@ export class Game {
     const A = this.A;
     // paper strip HUD (matches menus)
     ctx.fillStyle = PAL.hudEdge; ctx.fillRect(0, 0, W, 14); ctx.fillStyle = PAL.hud; ctx.fillRect(0, 0, W, 13);
-    drawText(ctx, this.endless ? `ENDLESS  WAVE ${this.endlessWave + 1}` : `LEVEL ${this.level}`, 4, 3, { color: INK, outline: null });
+    drawText(ctx, this.endless ? `ENDLESS  WAVE ${this.endlessWave + 1}` : this.rush ? `BOSS RUSH  ${Math.min(RUSH.stages, (this.rushStage || 0) + 1)}/${RUSH.stages}` : this.exp ? `EXPEDITION  STOP ${this.exp.col + 1}` : `LEVEL ${this.level}`, 4, 3, { color: INK, outline: null });
     if (!this.endless) this.drawProgress(ctx);
     ctx.drawImage(A.icons.coin, W - 82, 1, 11, 11);
     drawText(ctx, this.app.save.coins + (this.banked ? 0 : this.coins), W - 68, 3, { color: PAL.gold, outline: null });

@@ -52,6 +52,15 @@ export async function loadAssets(onProgress) {
     }
     for (const [k, v] of Object.entries(manifest.map.marks)) L(v, i => A.map.marks[k] = i);
   }
+  // town buildings from the art pack (absent in a code-only copy: the town then draws its own)
+  if (manifest.town) {
+    A.town = { plot: {} };
+    for (const f of ['us', 'them']) {
+      A.town[f] = {};
+      for (const [k, list] of Object.entries(manifest.town[f])) { A.town[f][k] = []; list.forEach((src, t) => L(src, i => A.town[f][k][t] = i)); }
+      L(manifest.town.plot[f], i => A.town.plot[f] = i);
+    }
+  }
   manifest.biomes.forEach((b, bi) => {
     A.biomes[bi] = { name: b.name, layers: b.layers.map(l => ({ speed: l.speed, img: null })) };
     b.layers.forEach((l, li) => L(l.src, i => A.biomes[bi].layers[li].img = i));

@@ -15,6 +15,8 @@ import { HeroScreens } from './screens/heroes.js';
 import { TownScreen } from './screens/town.js';
 import { PlayFlow } from './screens/play.js';
 import { RecordsScreen } from './screens/records.js';
+import { ModesScreen } from './screens/modes.js';
+import { ExpeditionScreen } from './screens/expedition.js';
 
 // ---------------- App ----------------
 class App {
@@ -68,10 +70,11 @@ class App {
       title: () => this.buildTitle(), slots: () => this.buildSlots(), faction: () => this.buildFaction(),
       heroes: () => this.buildHeroes(), camp: () => this.buildCamp(), levels: () => this.buildLevels(), credits: () => this.buildCredits(),
       options: () => this.buildOptions(), records: () => this.buildRecords(), map: () => this.buildMap(),
+      modes: () => this.buildModes(), expedition: () => this.buildExpedition(),
     }[screen];
     if (b) b();
     // background loops: a crackling fire around camp, the land's own sounds on the map
-    const atCamp = screen === 'camp' || screen === 'heroes' || screen === 'records';
+    const atCamp = screen === 'camp' || screen === 'heroes' || screen === 'records' || screen === 'modes';
     setLoop('amb', atCamp ? 'campfire' : screen === 'map' ? (this.save && this.save.faction === 'them' ? 'night' : 'forest') : null);
     if (!this.mapAnim) setLoop('walk', null);
     if (this.save && screen === 'map') setMusicChapter(Math.floor((Math.min(this.save.unlocked, MAX_LEVEL) - 1) / 20), this.save.faction === 'them');
@@ -201,7 +204,8 @@ class App {
       const d = { title: () => this.drawTitle(ctx), slots: () => ribbon(ctx, 'CHOOSE A SAVE', DW / 2, 10, 2),
         faction: () => ribbon(ctx, 'CHOOSE YOUR SIDE', DW / 2, 8, 2), heroes: () => this.drawHeroesHead(ctx),
         levels: () => this.drawLevels(ctx), camp: () => this.drawCamp(ctx), credits: () => this.drawCredits(ctx),
-        options: () => this.drawOptions(ctx), records: () => this.drawRecords(ctx), map: () => this.drawMap(ctx) }[this.screen];
+        options: () => this.drawOptions(ctx), records: () => this.drawRecords(ctx), map: () => this.drawMap(ctx),
+        modes: () => this.drawModes(ctx), expedition: () => this.drawExpedition(ctx) }[this.screen];
       if (d) d();
     }
     if (this.story) this.drawStory(ctx);
@@ -243,6 +247,7 @@ class App {
   back() {
     if (this.dialog) { this.dialog(); return true; }
     if (this.story) { this.closeStory(); return true; }
+    if (this.screen === 'expedition' && this.expEvent) return true;   // a stop must be answered
     if (this.screen === 'map' && this.mapCurses) { this.mapCurses = false; this.mapButtons(); return true; }
     if (this.screen === 'game') {
       if (this.overlay === 'pause') { this.overlay = null; this.buttons = []; }
@@ -250,13 +255,13 @@ class App {
       else if (!this.overlay) this.pause();
       return true;
     }
-    const to = { slots: 'title', faction: 'slots', options: 'title', credits: 'title', heroes: 'camp', levels: 'camp', records: 'camp', map: 'camp', camp: 'slots' }[this.screen];
+    const to = { slots: 'title', faction: 'slots', options: 'title', credits: 'title', heroes: 'camp', levels: 'camp', records: 'camp', map: 'camp', camp: 'slots', modes: 'camp', expedition: 'modes' }[this.screen];
     if (!to) return this.screen !== 'title';
     if (to === 'slots' && this.screen === 'camp') { this.save = null; this.slot = 0; }
     this.go(to); return true;
   }
 }
-Object.assign(App.prototype, MenuScreens, MapScreen, HeroScreens, TownScreen, PlayFlow, RecordsScreen);
+Object.assign(App.prototype, MenuScreens, MapScreen, HeroScreens, TownScreen, PlayFlow, RecordsScreen, ModesScreen, ExpeditionScreen);
 
 // ---------------- boot ----------------
 // Fill the screen: height is always 216 logical px; width follows the aspect ratio (clamped 384..520).

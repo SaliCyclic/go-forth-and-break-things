@@ -18,7 +18,7 @@ const out = await pg.evaluate(async () => {
     a.go('slots'); a.slot = fac === 'us' ? 1 : 2; a.go('faction'); a.buttons[fac === 'us' ? 0 : 1].onClick(); check('new save ' + fac);
     if (a.story) a.closeStory();
     a.save.coins = 1e7; a.save.unlocked = 64; for (const k in a.save.camp) a.save.camp[k] = 9; for (const id in a.save.heroes) a.save.heroes[id].u = true; a.persist();
-    for (const s of ['camp', 'heroes', 'map', 'records', 'options', 'credits', 'title', 'slots', 'camp']) { a.go(s); await sleep(120); check('screen ' + s); }
+    for (const s of ['camp', 'heroes', 'map', 'records', 'modes', 'options', 'credits', 'title', 'slots', 'camp']) { a.go(s); await sleep(120); check('screen ' + s); }
     // every hero plays a short level
     const ids = Object.keys(a.save.heroes);
     for (const id of ids) {
@@ -32,6 +32,15 @@ const out = await pg.evaluate(async () => {
     const { SIDE } = {};
     a.go('map'); a.mapSide = 0; a.mapButtons(); a.buttons.find(x => x.label === 'GO >').onClick(); await sleep(3000); check('side0'); L.push(fac + ' treasure ' + a.game.state);
     a.go('map'); a.mapSide = 1; a.mapButtons(); a.buttons.find(x => x.label === 'GO >').onClick(); await sleep(3000); check('side1'); L.push(fac + ' gauntlet ' + a.game.state);
+    // boss rush, and an expedition: the road, a stop of each kind, and its first fight
+    a.go('modes'); await sleep(100); check('modes');
+    a.startGame({ rush: { seed: 3 } }); await sleep(3000); check('rush'); L.push(fac + ' rush ' + a.game.state);
+    a.input.bot = false;   // the expedition autopilot would keep walking the road on its own
+    a.save.exp = null; a.newExpedition(); a.go('expedition'); await sleep(150); check('expedition');
+    a.enterStop(0, 0); await sleep(3000); check('exp fight'); L.push(fac + ' expedition fight ' + a.game.state);
+    a.save.exp.carry = a.game.squadState(); a.save.exp.cleared = true; a.save.exp.col = 0;
+    for (const k of ['treasure', 'camp', 'shrine', 'shop']) { const e = a.save.exp; e.cleared = true; e.col = 0; e.at = 0; const j = e.cols[0][0].links[0]; e.cols[1][j].kind = k; a.enterStop(1, j); await sleep(120); check('stop ' + k); a.expEvent = null; }
+    a.endExpedition(false); a.go('modes'); check('exp end'); a.input.bot = true;
     a.startGame({ endless: true }); await sleep(4000); check('endless'); L.push(fac + ' endless wave ' + a.game.endlessWave);
     // themes + pause + back
     a.pause(); a.back(); a.back(); check('pause/back');

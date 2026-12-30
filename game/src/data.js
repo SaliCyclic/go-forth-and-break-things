@@ -253,6 +253,86 @@ export function buildChunk(rng, L, waveIdx, d, opts = {}) {
   return { ev, d: d + 150 };
 }
 
+// ---- boss rush: every boss of the other side, twice (the second round tougher), with a boon after each ----
+export const RUSH = { stages: 10, unlock: 21, L: s => 10 + s * 9 };
+export function buildRush(seed) {
+  const rng = mulberry32(seed); const ev = []; let d = 40;
+  for (let s = 0; s < RUSH.stages; s++) {
+    const L = RUSH.L(s), e = E(L);
+    ev.push({ d, type: 'stage', stage: s, L });
+    ev.push({ d, type: 'gate', gates: gatePair(rng, L, true), step: e * 1.6 }); d += 120;
+    const item = crateItem(rng, L, null);
+    ev.push({ d, type: 'crate', x: rng() < 0.5 ? LANE_T + 22 : LANE_B - 20, item, hp: e * (7 + L * 0.35) });
+    d += 90;
+    ev.push({ d, type: 'gate', gates: gatePair(rng, L, false), step: e * 1.6 }); d += 120;
+    ev.push({ d, type: 'waveStart', wave: s });
+    ev.push({ d: d + 20, type: 'boss', boss: s % 5, hp: e * (90 + L * 2) * (s >= 5 ? 1.35 : 1.1), scale: s >= 5 ? 2.9 : 2.4, wave: s, final: s === RUSH.stages - 1, stage: s, L });
+    ev.push({ d: d + 21, type: 'waveEnd', wave: s }); d += 200;
+  }
+  return ev;
+}
+
+// ---- expeditions: a branching route of fights and stops; the squad carries over from stop to stop ----
+export const EXP = {
+  cols: 12, unlock: 11,
+  // first fight's level, from how far the player has come in the story
+  baseL: unlocked => Math.max(3, Math.min(80, Math.round(unlocked * 0.8))),
+  L: (base, col, kind) => base + col * 4 + (kind === 'elite' ? 6 : kind === 'boss' ? 10 : 0),
+  kinds: {
+    fight:    { icon: 'tower', name: 'BATTLE',   desc: 'PAYS SUPPLIES' },
+    elite:    { icon: 'skull', name: 'ELITE',    desc: 'TOUGH. PAYS A BOON' },
+    treasure: { icon: 'bag',   name: 'TREASURE', desc: 'A BOON AND SUPPLIES' },
+    camp:     { icon: 'meat',  name: 'CAMPFIRE', desc: 'REST OR TRAIN' },
+    shrine:   { icon: 'quest', name: 'SHRINE',   desc: 'A STRANGE OFFER' },
+    shop:     { icon: 'house', name: 'TRADER',   desc: 'SPEND SUPPLIES' },
+    boss:     { icon: 'crown', name: 'WARLORD',  desc: 'THE FINAL FIGHT' },
+  },
+};
+// A route: column 0 is a fight, the last column the warlord, the one before it a campfire.
+// Every stop links to one or two stops in the next column, and every stop can be reached.
+export function buildExpedition(seed) {
+  const rng = mulberry32(seed); const cols = [];
+  const pick = c => {
+    const w = [['fight', 45], ['elite', c >= 3 ? 13 : 0], ['treasure', 12], ['camp', c >= 4 ? 11 : 0], ['shrine', 10], ['shop', c >= 2 ? 9 : 0]];
+    let r = rng() * w.reduce((a, x) => a + x[1], 0); for (const [k, v] of w) if ((r -= v) < 0) return k; return 'fight';
+  };
+  for (let c = 0; c < EXP.cols; c++) {
+    const n = c === 0 || c >= EXP.cols - 2 ? 1 : 2 + (rng() < 0.55 ? 1 : 0);
+    const col = []; for (let i = 0; i < n; i++) col.push({ kind: c === 0 ? 'fight' : c === EXP.cols - 1 ? 'boss' : c === EXP.cols - 2 ? 'camp' : pick(c), links: [], seed: Math.floor(rng() * 1e9) });
+    if (n > 1 && col.every(x => x.kind === col[0].kind)) col[n - 1].kind = col[0].kind === 'fight' ? 'treasure' : 'fight';   // a real choice
+    cols.push(col);
+  }
+  for (let c = 0; c < EXP.cols - 1; c++) {
+    const a = cols[c], b = cols[c + 1], into = new Set();
+    a.forEach((node, i) => {
+      const j = a.length === 1 ? Math.floor(rng() * b.length) : Math.round(i * (b.length - 1) / (a.length - 1));
+      node.links.push(j); into.add(j);
+      const k = j + (rng() < 0.5 ? -1 : 1); if (rng() < 0.5 && k >= 0 && k < b.length && !node.links.includes(k)) { node.links.push(k); into.add(k); }
+    });
+    b.forEach((_, j) => { if (!into.has(j)) { const i = Math.min(a.length - 1, Math.round(j * (a.length - 1) / Math.max(1, b.length - 1))); a[i].links.push(j); } });
+    if (a.length === 1) for (let j = 0; j < b.length; j++) if (!a[0].links.includes(j)) a[0].links.push(j);   // a single stop opens every road
+    a.forEach(x => x.links.sort((p, q) => p - q));
+  }
+  return cols;
+}
+// one expedition fight: two or three waves, then a mini-boss (or the warlord at the end)
+export function buildExpFight(kind, L, seed) {
+  const rng = mulberry32(seed); const ev = []; let d = 40; const waves = kind === 'fight' ? 2 : 3;
+  for (let w = 0; w < waves; w++) {
+    const c = buildChunk(rng, L, w, d, { endless: true, waveNo: 0 });
+    c.ev.forEach(e => { if (e.wave !== undefined) e.wave = w; });
+    if (w === waves - 1) {   // the last wave ends with a boss
+      const end = c.ev.pop(); const e = E(L);
+      c.ev.push(kind === 'boss'
+        ? { d: end.d + 40, type: 'boss', boss: seed % 5, hp: e * (90 + L * 2) * 1.6, scale: 2.6, wave: w, final: true }
+        : { d: end.d + 40, type: 'boss', mini: true, boss: seed % 6, hp: e * (40 + L) * (kind === 'elite' ? 1.6 : 1), scale: 1.7, wave: w, final: true });
+      c.ev.push({ d: end.d + 81, type: 'waveEnd', wave: w });
+    }
+    ev.push(...c.ev); d = c.d;
+  }
+  return ev;
+}
+
 export function buildLevel(L, opts = {}) {
   const rng = mulberry32(opts.seed ?? (L * 9973 + 17));
   let d = 40; const events = [];
@@ -300,6 +380,8 @@ export const ACHIEVEMENTS = [
   { id: 'kills',   name: 'BUTCHER',       desc: 'SLAY 10,000 FOES',       reward: 800,  test: s => (s.stats.kills || 0) >= 10000 },
   { id: 'camp',    name: 'BUILDER',       desc: '50 CAMP UPGRADES',       reward: 400,  test: s => Object.values(s.camp).reduce((a, b) => a + b, 0) >= 50 },
   { id: 'heroes',  name: 'FULL ROSTER',   desc: 'UNLOCK ALL 5 CHAMPIONS', reward: 1000, test: s => Object.values(s.heroes).filter(h => h.u).length >= 5 },
+  { id: 'rush',    name: 'BOSS SLAYER',   desc: 'FINISH A BOSS RUSH',     reward: 1500, test: s => (s.stats.rushWins || 0) >= 1 },
+  { id: 'exp',     name: 'PATHFINDER',    desc: 'FINISH AN EXPEDITION',   reward: 1500, test: s => (s.stats.expWins || 0) >= 1 },
 ];
 
 // Camp town: permanent upgrades bought with coins between runs (rogue-lite meta progression). Each is a building.

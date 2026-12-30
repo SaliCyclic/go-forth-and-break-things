@@ -1,6 +1,6 @@
 // Starting runs, boon drafts, results, achievements (MIT). Methods mixed into App (see main.js).
 
-import { W, H, DW, MAX_LEVEL, dailyInfo, ACHIEVEMENTS } from '../data.js';
+import { W, H, DW, MAX_LEVEL, dailyInfo, ACHIEVEMENTS, RUSH, EXP } from '../data.js';
 import { Game } from '../game.js';
 import { drawText } from '../font.js';
 import { initAudio, setLoop, sfx, setMusicChapter, playMusic } from '../audio.js';
@@ -17,8 +17,9 @@ export const PlayFlow = {
     this.save.runs = (this.save.runs || 0) + 1;
     this.game = new Game(this, opts); this.screen = 'game'; this.overlay = null; this.lastOpts = opts;
     this.buttons = [];
-    setMusicChapter(opts.endless ? 0 : Math.floor(((opts.level || 1) - 1) / 20), this.save.faction === 'them');
-    playMusic(opts.endless ? 1 : 0);
+    const lv = opts.exp ? opts.exp.L : opts.rush ? 60 : opts.level || 1;
+    setMusicChapter(opts.endless ? 0 : Math.min(4, Math.floor((lv - 1) / 20)), this.save.faction === 'them');
+    playMusic(opts.endless || opts.rush ? 1 : 0);
   },
 
   onDraft(game) {
@@ -41,8 +42,16 @@ export const PlayFlow = {
     add('kills', game.kills); add(won ? 'wins' : 'losses', 1); add('gates', game.run.gates); add('crates', game.run.crates);
     add('bosses', game.run.bosses); add('dodges', game.run.dodges); add('coins', game.coins); add('time', Math.round(game.t));
     st.bestSquad = Math.max(st.bestSquad || 0, game.peak);
-    let dailyBonus = 0, endlessRank = 0;
-    if (game.side) {
+    let dailyBonus = 0, endlessRank = 0, rush = null, exp = null;
+    if (game.rush) {
+      const beaten = game.run.bosses; if (won) add('rushWins', 1);
+      const tops = this.save.rushTop || (this.save.rushTop = {}); const list = tops[game.heroId] || (tops[game.heroId] = []);
+      const entry = { b: beaten, t: Math.round(game.t), p: game.peak, d: Date.now() };
+      list.push(entry); list.sort((a, b) => b.b - a.b || a.t - b.t); list.length = Math.min(list.length, 5);
+      rush = { beaten, rank: list.indexOf(entry) + 1 };
+    } else if (game.exp) {
+      exp = this.expAfterFight(game, won);
+    } else if (game.side) {
       const i = game.side.r; this.save.sides = this.save.sides || {};
       if (won && !this.save.sides[i]) { dailyBonus = game.side.reward; this.save.coins += dailyBonus; this.save.sides[i] = Date.now(); }
     } else if (game.daily) {
@@ -66,7 +75,7 @@ export const PlayFlow = {
     }
     this.checkAch();
     this.persist();
-    this.result = { won, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, endlessRank, stars: game.stars, kills: game.kills, waveReached: game.wave };
+    this.result = { won, rush, exp, daily: !!game.daily, side: game.side, dailyBonus, coins: game.coins, picked: game.picked ?? game.coins, bonus: game.bonus || 0, purse: this.save.coins, level: game.level, endless: game.endless, wave: game.endlessWave, endlessRank, stars: game.stars, kills: game.kills, waveReached: game.wave };
     if (window.__ippResults) window.__ippResults.push({ ...this.result, count: game.count, t: game.t, cards: game.cardsTaken });
     setTimeout(() => this.showResults(), this.speed > 1 ? 50 : 1300);
   },
@@ -75,7 +84,10 @@ export const PlayFlow = {
     this.overlay = 'results'; const r = this.result; const cx = DW / 2;
     if (r.won && (r.coins > 0 || r.dailyBonus)) sfx.coins();
     const b = [];
-    if (r.endless) b.push(new Button(cx - 112, 168, 104, 22, 'AGAIN', () => this.startGame({ endless: true }), { style: 'go' }));
+    if (r.rush) b.push(new Button(cx - 112, 168, 104, 22, 'AGAIN', () => this.startGame({ rush: { seed: (Math.random() * 1e9) | 0 } }), { style: 'go' }));
+    else if (r.exp && !r.exp.over) b.push(new Button(cx - 112, 168, 104, 22, 'ROAD >', () => this.go('expedition'), { style: 'go' }));
+    else if (r.exp) b.push(new Button(cx - 112, 168, 104, 22, 'MODES', () => this.go('modes'), { style: 'go' }));
+    else if (r.endless) b.push(new Button(cx - 112, 168, 104, 22, 'AGAIN', () => this.startGame({ endless: true }), { style: 'go' }));
     else if (r.side) b.push(new Button(cx - 112, 168, 104, 22, r.won ? 'MAP >' : 'RETRY', () => r.won ? this.go('map') : this.startGame(this.lastOpts), { style: 'go' }));
     else if (r.won && !r.daily && r.level % 20 === 0) b.push(new Button(cx - 112, 168, 104, 22, 'MAP >', () => this.go('map'), { style: 'go' }));
     else if (r.won && !r.daily && r.level < MAX_LEVEL) b.push(new Button(cx - 112, 168, 104, 22, 'NEXT', () => this.startGame({ level: r.level + 1 }), { style: 'go' }));
@@ -97,12 +109,16 @@ export const PlayFlow = {
     const r = this.result;
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(-this.ox, 0, W, H);
     panel(ctx, DW / 2 - 124, 30, 248, 166);
-    const title = r.endless ? 'OVERRUN!' : r.won ? 'VICTORY!' : 'DEFEAT';
+    const title = r.endless ? 'OVERRUN!' : r.exp && r.exp.over && r.won ? 'CONQUERED!' : r.won ? 'VICTORY!' : 'DEFEAT';
     ribbon(ctx, title, DW / 2, 20, 2);
-    if (r.won && !r.endless) for (let s = 0; s < 3; s++) drawStar(ctx, DW / 2 - 34 + s * 24, 52, s < r.stars);
-    let y = r.won && !r.endless ? 80 : 58;
+    const stars = r.won && !r.endless && !r.rush && !r.exp;
+    if (stars) for (let s = 0; s < 3; s++) drawStar(ctx, DW / 2 - 34 + s * 24, 52, s < r.stars);
+    let y = stars ? 80 : 58;
     const line = (t, c = INK) => { drawText(ctx, t, DW / 2, y, { align: 'center', color: c, outline: null }); y += 12; };
-    if (r.endless) { line(`WAVES SURVIVED: ${r.wave}`); line(`BEST: ${this.save.bestEndless}`, PAL.accent); if (r.endlessRank) line(`TOP 5 FOR THIS CHAMPION: #${r.endlessRank}`, PAL.good); }
+    if (r.rush) { line(`BOSSES DEFEATED: ${r.rush.beaten}/${RUSH.stages}`); if (r.rush.rank) line(`TOP 5 FOR THIS CHAMPION: #${r.rush.rank}`, PAL.good); }
+    else if (r.exp && r.exp.over) { line(r.won ? 'THE WARLORD IS BEATEN!' : `THE EXPEDITION ENDS AT STOP ${r.exp.stops}/${EXP.cols}`); line(`EXPEDITION REWARD +${r.exp.reward}`, PAL.good); }
+    else if (r.exp) { line(`STOP CLEARED: +${r.exp.supplies} SUPPLIES`); if (r.exp.boon) line('ELITE BEATEN: A BOON WAITS ON THE ROAD', PAL.good); }
+    else if (r.endless) { line(`WAVES SURVIVED: ${r.wave}`); line(`BEST: ${this.save.bestEndless}`, PAL.accent); if (r.endlessRank) line(`TOP 5 FOR THIS CHAMPION: #${r.endlessRank}`, PAL.good); }
     else line(`${r.side ? r.side.name : 'LEVEL ' + r.level}  ${r.won ? 'CLEARED' : `FELL ON WAVE ${Math.min(3, r.waveReached + 1)}/3`}`);
     line(`ENEMIES SLAIN: ${r.kills}`, INK_SOFT);
     // coin breakdown; the purse line matches the HUD counter exactly
@@ -111,7 +127,7 @@ export const PlayFlow = {
     if (r.dailyBonus) line(`${r.side ? 'QUEST' : 'DAILY'} REWARD +${r.dailyBonus}`, PAL.good);
     { const txt = `COINS: ${this.save.coins}`; const tw = txt.length * 6; ctx.drawImage(this.assets.icons.coin, DW / 2 - tw / 2 - 8, y - 3, 12, 12);
       drawText(ctx, txt, DW / 2 + 7, y, { align: 'center', color: PAL.gold, outline: null }); y += 16; }
-    if (!r.won) {
+    if (!r.won && !r.rush && !r.exp) {
       const best = this.cheapestUpgrade();
       line('YOUR COINS ARE SAFE. UPGRADE AT CAMP', INK_SOFT);
       if (!r.daily && !r.endless && this.save.rally) line(`NEXT TRY: RALLY +${7 * Math.min(8, this.save.rally.n)}% DAMAGE`, PAL.good);

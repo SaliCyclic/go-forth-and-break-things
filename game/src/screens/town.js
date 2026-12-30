@@ -48,7 +48,7 @@ export const TownScreen = {
     const next = Math.min(this.save.unlocked, MAX_LEVEL);
     b.push(new Button(4, 4, 150, 22, `MARCH! LV ${next}`, () => this.startGame({ level: next }), { style: 'go' }));
     b.push(new Button(4, 28, 74, 22, 'MAP', () => this.go('map')));
-    b.push(new Button(80, 28, 74, 22, 'ENDLESS', () => this.startGame({ endless: true })));
+    b.push(new Button(80, 28, 74, 22, 'MODES', () => this.go('modes')));
     b.push(new Button(4, 52, 150, 22, 'CHAMPIONS', () => this.go('heroes'), { icon: this.assets.icons.u_men }));
     const dly = dailyInfo(); const doneToday = this.save.daily && this.save.daily.won === dly.key;
     b.push(new Button(4, 76, 74, 22, doneToday ? 'DAILY OK' : 'DAILY', () => this.startGame({ daily: true })));
@@ -147,10 +147,13 @@ export const TownScreen = {
 
   drawBuilding(ctx, k, x, base) {
     const tier = this.buildingTier(k), locked = this.buildingLocked(k), lv = this.save.camp[k];
-    const img = townBuilding(k, tier, this.save.faction === 'them');
+    const fac = this.save.faction === 'them' ? 'them' : 'us'; const T = this.assets.town;
     const fl = this.campFlash && this.campFlash.k === k ? this.t - this.campFlash.t : 9;
     const hop = fl < 0.35 ? Math.round(Math.sin(fl / 0.35 * Math.PI) * 3) : 0;
-    ctx.drawImage(img, x - 28, base - 55 - hop);
+    // buildings from the map pack, drawn at 2x; a code-drawn stand-in when the pack isn't there
+    const img = T ? (tier ? T[fac][k][tier - 1] : T.plot[fac]) : null;
+    if (img) ctx.drawImage(img, x - img.width, base - img.height * 2 + 2 - hop, img.width * 2, img.height * 2);
+    else ctx.drawImage(townBuilding(k, tier, fac === 'them'), x - 28, base - 55 - hop);
     const sel = this.campSel === k;
     if (tier === 0) {   // a sign on the empty plot: the building's icon, or a padlock until you get far enough
       ctx.fillStyle = '#4a3420'; ctx.fillRect(x - 1, base - 18, 2, 14);

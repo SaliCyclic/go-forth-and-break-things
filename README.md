@@ -19,12 +19,14 @@ Available on Itch.io here: https://salicyclic.itch.io/go-forth-and-break-things
   - Progress is automatically saved after every level.
 - **Story mode:** a scrolling world map with five chapters per faction, story cards as each region opens, and an enemy stronghold at the end of every chapter.
   - Side quests, a coin reward for collecting all 60 stars in a chapter, and optional curses that make story levels harder for extra coins.
+- **Boss rush** (from level 21): every boss of the other side, twice over, with a boon after each one. Top 5 runs per hero.
+- **Expeditions** (from level 11): choose your road across 12 stops of battles, elite fights, treasure, campfires, shrines and traders. Your squad carries over from fight to fight, you only get one life, and the Warlord waits at the end. Runs are saved, so you can stop and come back.
 - **Endless mode:** survive as many waves as you can. Your top 5 runs per hero are kept on the Records screen.
 - **Daily challenge:** one seeded level per day with a twist (Gold Rush, Swarm, Glass Cannon, Gate Storm) and a once-a-day reward.
 - **Records:** lifetime stats and 14 achievements with coin rewards.
 - **Camp town:**
   - You keep your coins on defeat.
-  - 11 buildings to build and upgrade (barracks, blacksmith, market, armory, chapel…). Each grows from a tent to a hall as you level it, and the town fills with villagers.
+  - 11 buildings to build and upgrade (barracks, blacksmith, market, armory, chapel…). Each grows through four looks as you level it, and the town fills with villagers. Release builds use buildings from PONETI's Pixel Map Creator; a copy built from this repo alone draws simpler ones in code.
   - The armory, stables and chapel (boneyard, beast pens and shaman hut for the Horde) open as you progress and unlock specialist troops.
   - Hero unlocks and mastery.
 - **Sound:** recorded sound effects plus camp and map ambience in the release builds; a copy built from this repo alone uses generated chiptune sounds instead. Music is generated.
@@ -55,7 +57,8 @@ Python 3 with Pillow and NumPy is required. `.7z` files are read by `tools/un7z.
 - `game/src/main.js`: app shell (screens, input, main loop). Each screen's code is in `game/src/screens/` (menus, map, heroes, town, play, records) and is mixed into the app.
 - `game/src/game.js`: a run (squad, gates, enemies, bosses, drawing). `data.js`: heroes, troops, levels, buildings and balance numbers.
 - `game/src/save.js`: save slots, save codes and upgrades of older saves. `assets.js`: loading images and sounds.
-- `game/src/camp.js`: town buildings and scenery, drawn in code.
+- `game/src/camp.js`: town scenery, and stand-in buildings drawn in code. `tools/build_town.py` cuts the release buildings from the map pack.
+- `game/src/screens/modes.js` and `expedition.js`: the game modes screen, and the expedition road and its stops.
 
 ## Testing
 
@@ -68,8 +71,9 @@ Python 3 with Pillow and NumPy is required. `.7z` files are read by `tools/un7z.
 - `sndtest.mjs`: lists which recorded sounds play during a short session.
 - `squadmath.mjs`: thousands of random gains and losses on a mixed squad; checks the counts always add up.
 - `mix.mjs`: plays a level with specialists and takes screenshots.
+- `modes.mjs`: plays a boss rush and a whole expedition on autopilot, with screenshots. `expev.mjs`: screenshots of each kind of expedition stop. `modebal.mjs`: how far the autopilot gets in both modes with a typical town at three points in the story.
 - `town.mjs`: screenshots of the town at different stages, for both factions.
-- `sweep.mjs`: visits every screen and plays every hero, the daily, both side quests and endless. Exits non-zero on any error; CI runs it before each release build.
+- `sweep.mjs`: visits every screen and plays every hero, the daily, both side quests, boss rush, an expedition and endless. Exits non-zero on any error; CI runs it before each release build.
 
 Install with `npm i playwright`.
 
